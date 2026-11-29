@@ -96,6 +96,15 @@ Health:
 COUNTRY_DESCRIPTION = "Two-letter ISO 3166-1 alpha-2 country code, such as VN or GB."
 Country = Annotated[str, Field(description=COUNTRY_DESCRIPTION)]
 OptionalCountry = Annotated[str | None, Field(description=COUNTRY_DESCRIPTION)]
+MEDICAL_RECORD_TYPE_DESCRIPTION = (
+    "Free text, 1-100 characters. Prefer the app's own types: Deworming, Checkup,"
+    " Neuter/Spay, Symptom, Surgery, Vet Visit, Test Result, X-Ray, Medication, Treatment."
+    " Any other short name is allowed."
+)
+MedicalRecordType = Annotated[str, Field(description=MEDICAL_RECORD_TYPE_DESCRIPTION)]
+OptionalMedicalRecordType = Annotated[
+    str | None, Field(description=MEDICAL_RECORD_TYPE_DESCRIPTION)
+]
 BirthMonthYear = Annotated[
     str | None, Field(description="Month of birth as YYYY-MM, such as 2021-07.")
 ]
@@ -780,9 +789,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
     @server.tool(annotations=create_annotations)
     async def add_medical_record(
         pet_id: int,
-        record_type: Literal[
-            "checkup", "deworming", "flea_treatment", "surgery", "dental", "other"
-        ],
+        record_type: MedicalRecordType,
         record_date: date,
         idempotency_key: str,
         description: str | None = None,
@@ -805,8 +812,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         record_id: int,
         base_version: str,
         idempotency_key: str,
-        record_type: Literal["checkup", "deworming", "flea_treatment", "surgery", "dental", "other"]
-        | None = None,
+        record_type: OptionalMedicalRecordType = None,
         record_date: date | None = None,
         description: str | None = None,
         vet_name: str | None = None,
@@ -828,7 +834,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def delete_medical_record(
         pet_id: int,
         record_id: int,
-        expected_record_type: str,
+        expected_record_type: Annotated[
+            str, Field(description="The record's current type; case and spacing are ignored.")
+        ],
         expected_record_date: date,
         base_version: str,
         idempotency_key: str,

@@ -20,14 +20,6 @@ from .database import AccessTokenRecord, Grant
 from .security import TokenCipher, digest
 
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-MEDICAL_RECORD_TYPES = {
-    "checkup",
-    "deworming",
-    "flea_treatment",
-    "surgery",
-    "dental",
-    "other",
-}
 HABIT_VALUE_TYPES = {"yes_no", "integer_scale"}
 HABIT_SUMMARY_MODES = {"average_scored_pets", "average_all_pets", "sum"}
 SHARING_ROLES = {"owner", "editor", "viewer"}
@@ -920,8 +912,13 @@ class MeoApi:
                 raise
         else:
             self._require_version_available(current)
+            stored_type = current.get("record_type")
+            # Free-text types match ignoring case and spaces, as Meo's DELETE does.
+            # Send Meo the caller's value, not the stored one: an exact retry after
+            # the record is gone must carry the same body for idempotent replay.
             if (
-                current.get("record_type") != expected_type
+                not isinstance(stored_type, str)
+                or stored_type.strip().casefold() != expected_type.casefold()
                 or current.get("record_date") != expected_record_date.isoformat()
             ):
                 self._error(
@@ -7186,10 +7183,8 @@ class MeoApi:
 
     @classmethod
     def _record_type(cls, value: str) -> str:
-        value = cls._required_text(value, "record_type", 100).lower()
-        if value not in MEDICAL_RECORD_TYPES:
-            cls._error("validation_error", "record_type is not supported.", False)
-        return value
+        # Free text, as in Meo (string, max 100): Meo owns the vocabulary.
+        return cls._required_text(value, "record_type", 100)
 
     @classmethod
     def _habit_configuration(

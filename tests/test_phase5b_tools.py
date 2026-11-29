@@ -105,11 +105,11 @@ def _vaccination(
     }
 
 
-def _medical(*, version="m1", photos=None):
+def _medical(*, version="m1", photos=None, record_type="checkup"):
     return {
         "data": {
             "id": 41,
-            "record_type": "checkup",
+            "record_type": record_type,
             "record_date": "2026-07-10T00:00:00.000000Z",
             "description": None,
             "vet_name": None,
@@ -248,6 +248,115 @@ async def test_health_deletes_are_exact_preserve_finance_and_verify_absence(tmp_
     }
     assert vaccination_delete.calls[0].request.url.params["linked_transaction"] == "keep"
     assert medical_delete.calls[0].request.url.params["linked_transaction"] == "keep"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [("Test Result", "Test Result"), ("Deworming", "deworming"), ("X-Ray", "  x-ray ")],
+)
+async def test_medical_delete_matches_free_text_type_loosely(tmp_path, stored, expected) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
+    with respx.mock:
+        respx.get("https://app.example.com/api/pets/7/medical-records/41").mock(
+            side_effect=[
+                httpx.Response(200, json=_medical(record_type=stored)),
+                httpx.Response(404, json={"message": "Not found"}),
+            ]
+        )
+        medical_delete = respx.delete("https://app.example.com/api/pets/7/medical-records/41").mock(
+            return_value=httpx.Response(200, json={"data": True})
+        )
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+            ) as client,
+        ):
+            result = await _call(
+                client,
+                "delete_medical_record",
+                {
+                    "pet_id": 7,
+                    "record_id": 41,
+                    "expected_record_type": expected,
+                    "expected_record_date": "2026-07-10",
+                    "base_version": "m1",
+                    "idempotency_key": "medical-delete",
+                },
+            )
+
+    assert result["structuredContent"]["deleted"] is True
+    sent = json.loads(medical_delete.calls[0].request.content)["expected_record_type"]
+    assert sent == expected.strip()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_medical_delete_with_wrong_type_is_a_target_mismatch(tmp_path) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
+    with respx.mock:
+        respx.get("https://app.example.com/api/pets/7/medical-records/41").mock(
+            return_value=httpx.Response(200, json=_medical(record_type="Test Result"))
+        )
+        medical_delete = respx.delete("https://app.example.com/api/pets/7/medical-records/41").mock(
+            return_value=httpx.Response(200, json={"data": True})
+        )
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+            ) as client,
+        ):
+            result = await _call(
+                client,
+                "delete_medical_record",
+                {
+                    "pet_id": 7,
+                    "record_id": 41,
+                    "expected_record_type": "X-Ray",
+                    "expected_record_date": "2026-07-10",
+                    "base_version": "m1",
+                    "idempotency_key": "medical-delete",
+                },
+            )
+
+    assert result["isError"] is True
+    assert json.loads(result["content"][0]["text"])["code"] == "target_mismatch"
+    assert not medical_delete.called
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_add_medical_record_accepts_free_text_type(tmp_path) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
+    with respx.mock:
+        create = respx.post("https://app.example.com/api/pets/7/medical-records").mock(
+            return_value=httpx.Response(201, json=_medical(record_type="X-Ray"))
+        )
+        respx.get("https://app.example.com/api/pets/7/medical-records/41").mock(
+            return_value=httpx.Response(200, json=_medical(record_type="X-Ray"))
+        )
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+            ) as client,
+        ):
+            result = await _call(
+                client,
+                "add_medical_record",
+                {
+                    "pet_id": 7,
+                    "record_type": " X-Ray ",
+                    "record_date": "2026-07-10",
+                    "idempotency_key": "medical-add",
+                },
+            )
+
+    assert result["structuredContent"]["medical_record"]["record_type"] == "X-Ray"
+    assert json.loads(create.calls[0].request.content)["record_type"] == "X-Ray"
     await engine.dispose()
 
 
