@@ -23,7 +23,7 @@ Every response also carries `X-Request-ID`.
 |-------------|------|---------|
 | `400` | `invalid_content_length` | `Content-Length` is not an integer |
 | `403` | `invalid_origin` | Browser `Origin` is not allowlisted |
-| `413` | `request_too_large` | Declared or actual body exceeds 1 MiB |
+| `413` | `request_too_large` | Declared or actual body exceeds 1 MiB (10 MiB on `PUT /uploads`) |
 | `421` | `invalid_host` | Request host does not match the configured public host |
 
 ## OAuth and bearer errors
@@ -100,6 +100,10 @@ Current tool error codes:
 | `receipt_content_invalid` | no | — | Supply or retain a non-empty JPEG, PNG, WebP, or PDF receipt |
 | `receipt_too_large` | no | — | Supply a receipt no larger than 10 MiB |
 | `receipt_fetch_failed` | yes | — | Retry the validated public receipt source later or choose another source |
+| `upload_ticket_invalid` | no | — | `PUT /uploads` (401): send the `Authorization` header from a `create_*_upload` result unchanged |
+| `upload_ticket_expired` | no | — | `PUT /uploads` (401): call the `create_*_upload` tool again |
+| `upload_content_invalid` | no | — | `PUT /uploads` (415): send a non-empty file of an accepted type; the bytes decide, not `Content-Type` |
+| `upload_too_large` | no | — | `PUT /uploads` (413): send a file no larger than 10 MiB |
 | `relationship_mismatch` | no | — | Re-read sharing state; the caller's expected current roles no longer match |
 | `invitation_mismatch` | no | — | Stop; the fresh invitation preview does not match the expected pet or role |
 | `invitation_inactive` | no | `410` | Obtain a current invitation; this bearer link is no longer usable |

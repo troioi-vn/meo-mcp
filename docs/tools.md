@@ -55,6 +55,7 @@ part of the end-user tool surface.
 | `delete_habit` | Live | Permanently delete one explicit habit after a versioned read | `habits:read` + `habits:write` | `habits:read` + `habits:write` (legacy PAT: `read` + `delete`) | `GET /api/habits/{habit_id}`; `DELETE` same path; absence verification `GET` | Delete | High; permanently removes habit history |
 | `list_pet_photos` | Live | List stable photo IDs, renditions, primary status, and pet version | `pets:read` | `pets:read` (legacy PAT: `read`) | `GET /api/pets/{pet_id}` | Read | Moderate; personal images and metadata |
 | `upload_pet_photo_from_url` | Live | Import one bounded public HTTPS image and make it primary | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `update`) | guarded source `GET`; `GET /api/pets/{pet_id}`; multipart `POST /api/pets/{pet_id}/photos`; verification `GET` | Create | High; gateway fetch plus durable personal image upload |
+| `create_pet_photo_upload` | Live | Open a single-use upload for one local image that becomes the pet's primary photo | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `update`) | `GET /api/pets/{pet_id}`; then on `PUT /uploads`: multipart `POST /api/pets/{pet_id}/photos`; verification `GET` | Create | High; durable personal image upload from the agent's machine |
 | `set_primary_pet_photo` | Live | Make one explicit existing photo the pet's primary image | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `update`) | `GET /api/pets/{pet_id}`; `POST /api/pets/{pet_id}/photos/{photo_id}/set-primary`; verification `GET` | Update | Moderate; changes public/profile presentation |
 | `delete_pet_photo` | Live | Permanently delete one explicit pet photo at a known pet version | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `delete`) | `GET /api/pets/{pet_id}`; `DELETE /api/pets/{pet_id}/photos/{photo_id}`; verification `GET` | Delete | High; permanently removes a personal image |
 | `list_microchips` | Live | List a pet's microchip identity records | `microchips:read` | `microchips:read` (legacy PAT: `read`) | `GET /api/pets/{pet_id}/microchips` | Read | High; stable animal identity data |
@@ -159,6 +160,7 @@ part of the end-user tool surface.
 | `update_ledger_transaction` | Live | Correct one exact transaction at a known version | `finance:read` + `finance:write` | `finance:read` + `finance:write` (legacy PAT: `read` + `update`) | detail preview; `PUT .../transactions/{transaction_id}`; detail verification | Update | Critical; overwrites financial audit data |
 | `delete_ledger_transaction` | Live | Delete one exact transaction after type/amount/date preview | `finance:read` + `finance:write` | `finance:read` + `finance:write` (legacy PAT: `read` + `delete`) | detail preview; `DELETE .../transactions/{transaction_id}`; absence verification | Delete | Critical; removes financial audit data |
 | `upload_ledger_transaction_receipt_from_url` | Live | Add or replace one exact transaction receipt from a bounded public HTTPS image/PDF | `finance:read` + `finance:write` | `finance:read` + `finance:write` (legacy PAT: `read` + `update`) | transaction preview; guarded source `GET`; multipart `POST .../transactions/{transaction_id}/receipt`; detail verification | Update | Critical; stores/replaces a private financial document |
+| `create_ledger_transaction_receipt_upload` | Live | Open a single-use upload for one local image/PDF receipt on an exact transaction | `finance:read` + `finance:write` | `finance:read` + `finance:write` (legacy PAT: `read` + `update`) | transaction preview; then on `PUT /uploads`: multipart `POST .../transactions/{transaction_id}/receipt`; detail verification | Update | Critical; stores/replaces a private financial document |
 | `delete_ledger_transaction_receipt` | Live | Delete the previewed receipt from one exact versioned transaction | `finance:read` + `finance:write` | `finance:read` + `finance:write` (legacy PAT: `read` + `delete`) | transaction preview; `DELETE .../transactions/{transaction_id}/receipt`; detail verification | Delete | Critical; permanently removes a private financial document |
 | `get_notification_inbox` | Live | Read bounded bell notifications plus unread bell/message counts | `notifications:read` | `notifications:read` (legacy PAT: `read`) | `GET /api/notifications/unified` | Read | High; private event and action metadata |
 | `get_notification_preferences` | Live | Read per-event delivery preferences | `notifications:read` | `notifications:read` (legacy PAT: `read`) | `GET /api/notification-preferences` | Read | Moderate; communication settings |
@@ -187,9 +189,11 @@ part of the end-user tool surface.
 | `delete_vaccination` | Live | Delete one exact vaccination while preserving any linked finance transaction | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `delete`) | vaccination detail; `DELETE /api/pets/{pet_id}/vaccinations/{vaccination_id}?linked_transaction=keep`; absence verification | Delete | Critical; permanently removes health history while finance stays authoritative |
 | `renew_vaccination` | Live | Complete one exact active vaccination and create its explicitly dated successor | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `create`) | vaccination detail; `POST /api/pets/{pet_id}/vaccinations/{vaccination_id}/renew`; old/new detail verification | Create/update | High; atomically changes vaccination lifecycle |
 | `upload_vaccination_photo_from_url` | Live | Replace the exact previewed vaccination photo from one bounded public HTTPS image | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `update`) | guarded source `GET`; vaccination detail; multipart `POST /api/pets/{pet_id}/vaccinations/{vaccination_id}/photo`; detail verification | Update | Critical; stores or replaces private medical media |
+| `create_vaccination_photo_upload` | Live | Open a single-use upload for one local image as the exact previewed vaccination photo | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `update`) | vaccination detail; then on `PUT /uploads`: multipart `POST /api/pets/{pet_id}/vaccinations/{vaccination_id}/photo`; detail verification | Update | Critical; stores or replaces private medical media |
 | `delete_vaccination_photo` | Live | Delete the exact vaccination photo ID at a known record version | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `delete`) | vaccination detail; `DELETE /api/pets/{pet_id}/vaccinations/{vaccination_id}/photo`; detail verification | Delete | Critical; permanently removes private medical media |
 | `delete_medical_record` | Live | Delete one exact medical record while preserving any linked finance transaction | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `delete`) | medical detail; `DELETE /api/pets/{pet_id}/medical-records/{record_id}?linked_transaction=keep`; absence verification | Delete | Critical; permanently removes health history and attached media |
 | `upload_medical_record_photo_from_url` | Live | Append one bounded public HTTPS image to an exact versioned medical record | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `update`) | guarded source `GET`; medical detail; multipart `POST /api/pets/{pet_id}/medical-records/{record_id}/photos`; detail verification | Create | Critical; stores private medical media |
+| `create_medical_record_photo_upload` | Live | Open a single-use upload for one local image appended to an exact versioned medical record | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `update`) | medical detail; then on `PUT /uploads`: multipart `POST /api/pets/{pet_id}/medical-records/{record_id}/photos`; detail verification | Create | Critical; stores private medical media |
 | `delete_medical_record_photo` | Live | Delete one exact photo belonging to a versioned medical record | `health:read` + `health:write` | `health:read` + `health:write` (legacy PAT: `read` + `delete`) | medical detail; `DELETE /api/pets/{pet_id}/medical-records/{record_id}/photos/{photo_id}`; detail verification | Delete | Critical; permanently removes private medical media |
 | `create_group` | Live | Create a named group with an explicit initial pet set | `groups:read` + `groups:write` | `groups:read` + `groups:write` (legacy PAT: `read` + `create`) | duplicate preview; `POST /api/groups`; detail verification | Create | High; creates shared access boundary |
 | `update_group` | Live | Rename one exact group from its current version | `groups:read` + `groups:write` | `groups:read` + `groups:write` (legacy PAT: `read` + `update`) | detail preview; `PUT /api/groups/{group_id}`; detail verification | Update | High; shared identity change |
@@ -994,7 +998,7 @@ digests never enter logs or structured errors.
 
 The final audit compares the authority's registered API routes, generated
 OpenAPI paths, React user journeys, and legacy connector shapes against this
-catalog. The 187 live tools cover every agent-useful normal-user domain listed
+catalog. The 191 live tools cover every agent-useful normal-user domain listed
 in the roadmap. Routes are not duplicated merely because the SPA has a separate
 projection, compatibility alias, or telemetry call.
 
@@ -1028,6 +1032,47 @@ unexplained only until the authority implements a real normal-user workflow.
 Any future route that becomes agent-useful must receive a semantic catalog row,
 narrow scope/ability, schema, risk analysis, tests, deployment, and live
 acceptance before this audit can remain complete.
+
+## Local file uploads
+
+The `_from_url` tools need a public HTTPS source. Files on the agent's own
+machine (vet scans, X-ray exports, receipts) go through a two-step upload
+instead, so the bytes never pass through the model as base64:
+
+1. `create_medical_record_photo_upload`, `create_vaccination_photo_upload`,
+   `create_pet_photo_upload`, or `create_ledger_transaction_receipt_upload`
+   takes the same target, expectation (`expected_photo_id`,
+   `expected_has_receipt`), `base_version`, and `idempotency_key` as the
+   matching `_from_url` tool, minus `source_url`. It reads the target, checks
+   the scopes, and returns `upload`: `method` (`PUT`), `url`
+   (`{PUBLIC_BASE_URL}/uploads`), `headers` (an `Authorization: Bearer
+   meo_upl_...` ticket), `expires_at`, `max_bytes`, `accepted_content_types`,
+   and a ready `curl` command with a `<file>` placeholder.
+2. The agent sends the raw file: `curl -sS --fail-with-body -T <file> -H
+   'Authorization: Bearer meo_upl_...' {PUBLIC_BASE_URL}/uploads`. The
+   response body is exactly what the `_from_url` tool returns (the verified
+   record and photo, pet photos, or transaction); errors are
+   `{"error": ToolError}` with an HTTP status.
+
+Rules:
+
+- The ticket is sealed (AES-GCM) with the gateway key. It carries the caller's
+  MCP access token, the exact target, `base_version`, and `idempotency_key`; it
+  is opaque to the client. It expires after 15 minutes, or when the access
+  token does if that is sooner.
+- `PUT /uploads` re-validates the sealed access token as any MCP request
+  would (expiry, revocation, grant, resource) and runs the same scope checks,
+  so revoking a grant also kills its open tickets.
+- The ticket is single-use through Meo idempotency: re-sending the same file
+  replays the first result; a different file under the same ticket is a
+  `409 idempotency_conflict`. Create a new upload for a new file.
+- The file type comes from its first bytes; `Content-Type` and the file name
+  are ignored. Photos accept JPEG, PNG, WebP, and GIF; receipts JPEG, PNG,
+  WebP, and PDF. Meo still applies its own validation (medical, vaccination,
+  and pet photos are JPEG, PNG, or GIF there). Bodies may reach 10 MiB on this
+  path only; everything else keeps the 1 MiB request limit.
+- The ticket travels in the `Authorization` header, never in the URL, so it
+  stays out of access logs. It is never logged.
 
 ## Errors
 

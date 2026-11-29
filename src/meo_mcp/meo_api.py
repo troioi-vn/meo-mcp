@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import ipaddress
+import json
 import re
 import socket
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -17,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .config import Settings
 from .database import AccessTokenRecord, Grant
-from .security import TokenCipher, digest
+from .security import TokenCipher, digest, now
 
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 MEDICAL_RECORD_TYPES = {
@@ -49,6 +51,38 @@ RECEIPT_MIME_EXTENSIONS = {
     "image/webp": ".webp",
     "application/pdf": ".pdf",
 }
+
+
+UPLOAD_TICKET_PREFIX = "meo_upl_"
+UPLOAD_TICKET_TTL_SECONDS = 15 * 60
+UPLOAD_MAX_BYTES = PHOTO_MAX_BYTES
+# kind -> (read scope, write scope, accepted types, stored file stem)
+UPLOAD_KINDS: dict[str, tuple[str, str, dict[str, str], str]] = {
+    "medical_record_photo": ("health:read", "health:write", PHOTO_MIME_EXTENSIONS, "photo"),
+    "vaccination_photo": ("health:read", "health:write", PHOTO_MIME_EXTENSIONS, "photo"),
+    "pet_photo": ("pets:read", "pets:write", PHOTO_MIME_EXTENSIONS, "photo"),
+    "ledger_transaction_receipt": (
+        "finance:read",
+        "finance:write",
+        RECEIPT_MIME_EXTENSIONS,
+        "receipt",
+    ),
+}
+
+
+def sniff_content_type(content: bytes) -> str | None:
+    """Name the file type from its first bytes; a client's claimed type is ignored."""
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content[:6] in {b"GIF87a", b"GIF89a"}:
+        return "image/gif"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if content.startswith(b"%PDF-"):
+        return "application/pdf"
+    return None
 
 
 class MeoApiError(Exception):
@@ -759,6 +793,24 @@ class MeoApi:
         source_url: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
+        return await self._upload_vaccination_photo(
+            pet_id,
+            vaccination_id,
+            expected_photo_id,
+            base_version,
+            lambda: self._fetch_public_image(source_url),
+            idempotency_key,
+        )
+
+    async def _upload_vaccination_photo(
+        self,
+        pet_id: int,
+        vaccination_id: int,
+        expected_photo_id: int | None,
+        base_version: str,
+        load_file: Callable[[], Awaitable[tuple[str, bytes, str]]],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
         self._positive(pet_id, "pet_id")
         self._positive(vaccination_id, "vaccination_id")
         if expected_photo_id is not None:
@@ -768,7 +820,7 @@ class MeoApi:
         # A mismatch is still sent to Meo so its idempotency middleware can
         # return an exact prior result. A distinct-key stale attempt reaches
         # the controller and is rejected by the authoritative expectation.
-        filename, content, content_type = await self._fetch_public_image(source_url)
+        filename, content, content_type = await load_file()
         delegated = await self._delegated_token("health:read", "health:write")
         created = self._object(
             await self._request(
@@ -951,9 +1003,25 @@ class MeoApi:
         source_url: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
+        return await self._upload_medical_record_photo(
+            pet_id,
+            record_id,
+            base_version,
+            lambda: self._fetch_public_image(source_url),
+            idempotency_key,
+        )
+
+    async def _upload_medical_record_photo(
+        self,
+        pet_id: int,
+        record_id: int,
+        base_version: str,
+        load_file: Callable[[], Awaitable[tuple[str, bytes, str]]],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
         current = (await self.get_medical_record(pet_id, record_id))["medical_record"]
         self._require_version_available(current)
-        filename, content, content_type = await self._fetch_public_image(source_url)
+        filename, content, content_type = await load_file()
         delegated = await self._delegated_token("health:read", "health:write")
         created = self._medical_record(
             self._object(
@@ -1469,13 +1537,24 @@ class MeoApi:
         source_url: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
+        return await self._upload_pet_photo(
+            pet_id, base_version, lambda: self._fetch_public_image(source_url), idempotency_key
+        )
+
+    async def _upload_pet_photo(
+        self,
+        pet_id: int,
+        base_version: str,
+        load_file: Callable[[], Awaitable[tuple[str, bytes, str]]],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
         self._positive(pet_id, "pet_id")
         key = self._idempotency_key(idempotency_key)
         base_version = self._version(base_version)
         current = await self.list_pet_photos(pet_id)
         if not isinstance(current.get("pet_version"), str):
             self._error("upstream_malformed", "Meo did not return a pet version.", True)
-        filename, content, content_type = await self._fetch_public_image(source_url)
+        filename, content, content_type = await load_file()
         delegated = await self._delegated_token("pets:read", "pets:write")
         created = await self._request(
             delegated,
@@ -3565,6 +3644,24 @@ class MeoApi:
         source_url: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
+        return await self._upload_ledger_transaction_receipt(
+            ledger_id,
+            transaction_id,
+            expected_has_receipt,
+            base_version,
+            lambda: self._fetch_public_receipt(source_url),
+            idempotency_key,
+        )
+
+    async def _upload_ledger_transaction_receipt(
+        self,
+        ledger_id: int,
+        transaction_id: int,
+        expected_has_receipt: bool,
+        base_version: str,
+        load_file: Callable[[], Awaitable[tuple[str, bytes, str]]],
+        idempotency_key: str,
+    ) -> dict[str, Any]:
         self._positive(ledger_id, "ledger_id")
         self._positive(transaction_id, "transaction_id")
         if not isinstance(expected_has_receipt, bool):
@@ -3573,7 +3670,7 @@ class MeoApi:
         key = self._idempotency_key(idempotency_key)
         current = (await self.get_ledger_transaction(ledger_id, transaction_id))["transaction"]
         self._require_version_available(current)
-        filename, content, mime = await self._fetch_public_receipt(source_url)
+        filename, content, mime = await load_file()
         delegated = await self._delegated_token("finance:read", "finance:write")
         await self._request(
             delegated,
@@ -3591,6 +3688,192 @@ class MeoApi:
         if not verified["transaction"].get("has_receipt"):
             self._verification_error("The uploaded receipt could not be verified.")
         return {"transaction": verified["transaction"], "uploaded": True, "verified": True}
+
+    async def create_medical_record_photo_upload(
+        self, pet_id: int, record_id: int, base_version: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        self._positive(pet_id, "pet_id")
+        self._positive(record_id, "record_id")
+        current = (await self.get_medical_record(pet_id, record_id))["medical_record"]
+        self._require_version_available(current)
+        target = {"pet_id": pet_id, "record_id": record_id}
+        return await self._upload_ticket(
+            "medical_record_photo", target, base_version, idempotency_key
+        )
+
+    async def create_vaccination_photo_upload(
+        self,
+        pet_id: int,
+        vaccination_id: int,
+        expected_photo_id: int | None,
+        base_version: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        self._positive(pet_id, "pet_id")
+        self._positive(vaccination_id, "vaccination_id")
+        if expected_photo_id is not None:
+            self._positive(expected_photo_id, "expected_photo_id")
+        current = (await self.get_vaccination(pet_id, vaccination_id))["vaccination"]
+        self._require_version_available(current)
+        target = {
+            "pet_id": pet_id,
+            "vaccination_id": vaccination_id,
+            "expected_photo_id": expected_photo_id,
+        }
+        return await self._upload_ticket("vaccination_photo", target, base_version, idempotency_key)
+
+    async def create_pet_photo_upload(
+        self, pet_id: int, base_version: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        self._positive(pet_id, "pet_id")
+        current = await self.list_pet_photos(pet_id)
+        if not isinstance(current.get("pet_version"), str):
+            self._error("upstream_malformed", "Meo did not return a pet version.", True)
+        return await self._upload_ticket(
+            "pet_photo", {"pet_id": pet_id}, base_version, idempotency_key
+        )
+
+    async def create_ledger_transaction_receipt_upload(
+        self,
+        ledger_id: int,
+        transaction_id: int,
+        expected_has_receipt: bool,
+        base_version: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        self._positive(ledger_id, "ledger_id")
+        self._positive(transaction_id, "transaction_id")
+        if not isinstance(expected_has_receipt, bool):
+            self._error("validation_error", "expected_has_receipt must be a boolean.", False)
+        current = (await self.get_ledger_transaction(ledger_id, transaction_id))["transaction"]
+        self._require_version_available(current)
+        target = {
+            "ledger_id": ledger_id,
+            "transaction_id": transaction_id,
+            "expected_has_receipt": expected_has_receipt,
+        }
+        return await self._upload_ticket(
+            "ledger_transaction_receipt", target, base_version, idempotency_key
+        )
+
+    async def _upload_ticket(
+        self, kind: str, target: dict[str, Any], base_version: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        """Seal one upload: this caller's token, this target, this key.
+
+        No table holds tickets. The upload endpoint re-validates the sealed
+        MCP token like any tool call, so revoking the grant kills the ticket,
+        and Meo's idempotency on the sealed key makes it single-use: the same
+        file replays the first result, a different file is a 409.
+        """
+        read_scope, write_scope, accepted, _ = UPLOAD_KINDS[kind]
+        version = self._version(base_version)
+        key = self._idempotency_key(idempotency_key)
+        await self._delegated_token(read_scope, write_scope)
+        access = get_access_token()
+        expires = int(now().timestamp()) + UPLOAD_TICKET_TTL_SECONDS
+        if access.expires_at is not None:
+            expires = min(expires, access.expires_at)
+        sealed = self.cipher.encrypt(
+            json.dumps(
+                {
+                    "v": 1,
+                    "token": access.token,
+                    "kind": kind,
+                    "target": target,
+                    "base_version": version,
+                    "idempotency_key": key,
+                    "exp": expires,
+                },
+                separators=(",", ":"),
+            )
+        )
+        ticket = f"{UPLOAD_TICKET_PREFIX}{sealed}"
+        url = f"{self.settings.issuer}/uploads"
+        return {
+            "upload": {
+                "method": "PUT",
+                "url": url,
+                "headers": {"Authorization": f"Bearer {ticket}"},
+                "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
+                "max_bytes": UPLOAD_MAX_BYTES,
+                "accepted_content_types": sorted(accepted),
+                "curl": (
+                    f"curl -sS --fail-with-body -T <file> -H 'Authorization: Bearer {ticket}' {url}"
+                ),
+            },
+            "kind": kind,
+            "target": target,
+        }
+
+    def open_upload_ticket(self, value: str) -> dict[str, Any]:
+        if not isinstance(value, str) or not value.startswith(UPLOAD_TICKET_PREFIX):
+            self._error("upload_ticket_invalid", "The upload ticket is not valid.", False)
+        try:
+            ticket = json.loads(self.cipher.decrypt(value.removeprefix(UPLOAD_TICKET_PREFIX)))
+        except Exception:
+            self._error("upload_ticket_invalid", "The upload ticket is not valid.", False)
+        if (
+            not isinstance(ticket, dict)
+            or ticket.get("v") != 1
+            or ticket.get("kind") not in (UPLOAD_KINDS)
+        ):
+            self._error("upload_ticket_invalid", "The upload ticket is not valid.", False)
+        if not isinstance(ticket.get("exp"), int) or ticket["exp"] <= now().timestamp():
+            self._error(
+                "upload_ticket_expired",
+                "The upload ticket has expired. Create a new upload.",
+                False,
+            )
+        return ticket
+
+    async def complete_upload(self, ticket: dict[str, Any], content: bytes) -> dict[str, Any]:
+        """Attach the uploaded bytes exactly as the matching _from_url tool would."""
+        kind = ticket["kind"]
+        _, _, accepted, stem = UPLOAD_KINDS[kind]
+        if not content:
+            self._error("upload_content_invalid", "The uploaded file is empty.", False)
+        if len(content) > UPLOAD_MAX_BYTES:
+            self._error("upload_too_large", "The uploaded file exceeds the 10 MiB limit.", False)
+        mime = sniff_content_type(content)
+        if mime not in accepted:
+            names = ", ".join(sorted(accepted))
+            self._error(
+                "upload_content_invalid",
+                f"The uploaded file is not one of: {names}.",
+                False,
+            )
+        file = (f"{stem}{accepted[mime]}", content, mime)
+
+        async def load_file() -> tuple[str, bytes, str]:
+            return file
+
+        target = ticket["target"]
+        version = ticket["base_version"]
+        key = ticket["idempotency_key"]
+        if kind == "medical_record_photo":
+            return await self._upload_medical_record_photo(
+                target["pet_id"], target["record_id"], version, load_file, key
+            )
+        if kind == "vaccination_photo":
+            return await self._upload_vaccination_photo(
+                target["pet_id"],
+                target["vaccination_id"],
+                target["expected_photo_id"],
+                version,
+                load_file,
+                key,
+            )
+        if kind == "pet_photo":
+            return await self._upload_pet_photo(target["pet_id"], version, load_file, key)
+        return await self._upload_ledger_transaction_receipt(
+            target["ledger_id"],
+            target["transaction_id"],
+            target["expected_has_receipt"],
+            version,
+            load_file,
+            key,
+        )
 
     async def delete_ledger_transaction_receipt(
         self,
