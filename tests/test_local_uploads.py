@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from datetime import timedelta
 from uuid import uuid4
 
@@ -139,7 +140,7 @@ async def test_local_medical_photo_upload_attaches_and_verifies(tmp_path) -> Non
     request = attach.calls[0].request
     assert request.headers["Idempotency-Key"] == "xray-1"
     assert request.headers["Authorization"] == "Bearer delegated"
-    assert b'filename="photo.jpg"' in request.content
+    assert re.search(rb'filename="photo-[0-9a-f]{16}\.jpg"', request.content)
     assert b"Content-Type: image/jpeg" in request.content
     await engine.dispose()
 
@@ -281,7 +282,7 @@ async def test_local_pdf_receipt_upload(tmp_path) -> None:
     assert response.status_code == 200, response.text
     assert response.json()["transaction"]["has_receipt"] is True
     request = attach.calls[0].request
-    assert b'filename="receipt.pdf"' in request.content
+    assert re.search(rb'filename="receipt-[0-9a-f]{16}\.pdf"', request.content)
     assert b'name="expected_has_receipt"\r\n\r\n0' in request.content
     assert json.loads(created["content"][0]["text"])["kind"] == "ledger_transaction_receipt"
     await engine.dispose()

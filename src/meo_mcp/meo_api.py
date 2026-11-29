@@ -5,6 +5,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import secrets
 import socket
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
@@ -68,6 +69,17 @@ UPLOAD_KINDS: dict[str, tuple[str, str, dict[str, str], str]] = {
         "receipt",
     ),
 }
+
+
+def upload_file_name(stem: str, extension: str) -> str:
+    """A random name for every file sent to Meo.
+
+    Meo serves media at {sequential id}/{file name} on a public bucket, so a
+    fixed name such as photo.jpg makes every upload guessable. Meo's
+    idempotency fingerprint covers the file bytes, not the name, so retries
+    still replay.
+    """
+    return f"{stem}-{secrets.token_hex(8)}{extension}"
 
 
 def sniff_content_type(content: bytes) -> str | None:
@@ -3843,7 +3855,7 @@ class MeoApi:
                 f"The uploaded file is not one of: {names}.",
                 False,
             )
-        file = (f"{stem}{accepted[mime]}", content, mime)
+        file = (upload_file_name(stem, accepted[mime]), content, mime)
 
         async def load_file() -> tuple[str, bytes, str]:
             return file
@@ -5646,7 +5658,7 @@ class MeoApi:
                                 "The photo source returned an empty body.",
                                 False,
                             )
-                        return f"photo{extension}", b"".join(chunks), content_type
+                        return upload_file_name("photo", extension), b"".join(chunks), content_type
         except MeoApiError:
             raise
         except (httpx.HTTPError, OSError, UnicodeError, ValueError) as exc:
@@ -5742,7 +5754,11 @@ class MeoApi:
                                 "The receipt source returned an empty body.",
                                 False,
                             )
-                        return f"receipt{extension}", b"".join(chunks), content_type
+                        return (
+                            upload_file_name("receipt", extension),
+                            b"".join(chunks),
+                            content_type,
+                        )
         except MeoApiError:
             raise
         except (httpx.HTTPError, OSError, UnicodeError, ValueError) as exc:

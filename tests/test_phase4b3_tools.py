@@ -1,4 +1,5 @@
 import base64
+import re
 from datetime import timedelta
 from ipaddress import ip_address
 from uuid import uuid4
@@ -281,7 +282,9 @@ async def test_safe_profile_name_and_avatar_writes_are_versioned(tmp_path, monke
         b'{"name":"Catarchy","email":"owner@example.test","base_version":"p1"}'
     )
     assert b'name="base_version"' in avatar.calls[0].request.content
-    assert b'name="avatar"; filename="photo.jpg"' in avatar.calls[0].request.content
+    assert re.search(
+        rb'name="avatar"; filename="photo-[0-9a-f]{16}\.jpg"', avatar.calls[0].request.content
+    )
     assert b'"expected_avatar_url":"https://cdn.example/avatar.jpg"' in (
         avatar_delete.calls[0].request.content
     )

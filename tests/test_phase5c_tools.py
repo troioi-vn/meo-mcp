@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import re
 from datetime import timedelta
 from ipaddress import ip_address
 from uuid import uuid4
@@ -243,7 +244,9 @@ async def test_receipt_upload_and_delete_are_exact_and_post_write_verified(
     assert deleted["structuredContent"]["verified"] is True
     assert source.calls[0].request.headers["host"] == "receipts.example"
     assert upload.calls[0].request.headers["Idempotency-Key"] == "receipt-upload"
-    assert b'name="receipt"; filename="receipt.pdf"' in upload.calls[0].request.content
+    assert re.search(
+        rb'name="receipt"; filename="receipt-[0-9a-f]{16}\.pdf"', upload.calls[0].request.content
+    )
     assert b'name="base_version"' in upload.calls[0].request.content
     assert b'name="expected_has_receipt"' in upload.calls[0].request.content
     assert delete.calls[0].request.headers["Idempotency-Key"] == "receipt-delete"
