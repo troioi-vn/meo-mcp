@@ -459,8 +459,9 @@ the stable ID returned from Meo.
   Meo rejects the same vaccine name/date for a pet.
 - `update_vaccination`: positive `pet_id` and `vaccination_id`, `base_version`,
   `idempotency_key`, and at least one mutable vaccination field.
-- `add_medical_record`: positive `pet_id`, `record_type` enum `checkup |
-  deworming | flea_treatment | surgery | dental | other`, explicit ISO
+- `add_medical_record`: positive `pet_id`, free-text `record_type` (trimmed,
+  1-100 characters, as in Meo; the app's own types such as `Deworming`,
+  `Checkup`, `Test Result`, `X-Ray` are suggested, not enforced), explicit ISO
   `record_date`, optional `description` and `vet_name`, plus
   `idempotency_key`. Different keys intentionally represent distinct events;
   there is no unsafe fuzzy deduplication of medical history.
@@ -943,7 +944,12 @@ health-only PAT that attempts either cross-domain finance mutation.
   absence verification.
 - Vaccination and medical-record deletion require explicit stable IDs, exact
   type/name plus date, current record version, idempotency, and absence
-  verification. Any linked ledger transaction is preserved.
+  verification. Any linked ledger transaction is preserved. The medical
+  record type is free text, so `expected_record_type` matches ignoring case
+  and surrounding whitespace (inner spaces still count), in the gateway
+  pre-check and again in Meo (since meo-mai-moi #168; a Meo without it
+  answers a case mismatch with 409, so copy the type from a fresh read). The
+  gateway forwards the caller's trimmed value, so exact retries replay.
 - Vaccination renewal requires the current active record's exact name, date,
   and version plus the successor name/administered date/due date/notes. Meo
   atomically completes the old record and creates the new one; the gateway
