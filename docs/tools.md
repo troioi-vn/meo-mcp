@@ -1052,7 +1052,10 @@ instead, so the bytes never pass through the model as base64:
    'Authorization: Bearer meo_upl_...' {PUBLIC_BASE_URL}/uploads`. The
    response body is exactly what the `_from_url` tool returns (the verified
    record and photo, pet photos, or transaction); errors are
-   `{"error": ToolError}` with an HTTP status.
+   `{"error": ToolError}` with an HTTP status. Two come from earlier layers:
+   an oversized body is the middleware's `413 request_too_large` (no
+   `retryable`; see `errors.md`), or nginx's own HTML `413` if a proxy in
+   front is set lower than 10 MiB. Treat any `413` as "file too large".
 
 Rules:
 
@@ -1067,8 +1070,10 @@ Rules:
   replays Meo's first write instead of attaching it twice; a different file
   under the same ticket is a `409 idempotency_conflict`. Create a new upload
   for a new file. Each `PUT` still verifies the target as it is now, so a retry
-  after the photo or receipt was replaced reports
-  `post_write_verification_failed`.
+  after a medical or vaccination photo was replaced reports
+  `post_write_verification_failed`. Receipt verification checks only that
+  the transaction has a receipt, so a retry after a replacement still reports
+  `verified: true`.
 - The file type comes from its first bytes; `Content-Type` and the file name
   are ignored. Photos accept JPEG, PNG, and GIF (what Meo takes for pet,
   medical, and vaccination photos); receipts JPEG, PNG, WebP, and PDF.
