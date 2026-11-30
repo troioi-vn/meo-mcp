@@ -286,3 +286,39 @@ async def test_local_pdf_receipt_upload(tmp_path) -> None:
     assert b'name="expected_has_receipt"\r\n\r\n0' in request.content
     assert json.loads(created["content"][0]["text"])["kind"] == "ledger_transaction_receipt"
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_upload_exact_retry_replays_and_a_different_file_conflicts(tmp_path) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
+    with respx.mock:
+        respx.get(MEDICAL_URL).mock(
+            side_effect=[httpx.Response(200, json=_medical())]
+            + [httpx.Response(200, json=_medical([PHOTO]))] * 2
+            + [httpx.Response(200, json=_medical([PHOTO]))] * 2
+            + [httpx.Response(200, json=_medical([PHOTO]))]
+        )
+        attach = respx.post(f"{MEDICAL_URL}/photos").mock(
+            side_effect=[
+                httpx.Response(200, json=_medical([PHOTO])),
+                httpx.Response(200, json=_medical([PHOTO])),
+                httpx.Response(
+                    409,
+                    json={"data": {"code": "idempotency_conflict"}},
+                ),
+            ]
+        )
+        async with app.router.lifespan_context(app), _client(app, settings) as client:
+            upload = await _medical_ticket(client)
+            first = await _put(client, upload, JPEG)
+            retry = await _put(client, upload, JPEG)
+            other = await _put(client, upload, JPEG + b"\x01")
+
+    assert first.status_code == 200, first.text
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["photo"]["id"] == first.json()["photo"]["id"] == 61
+    assert other.status_code == 409, other.text
+    assert other.json()["error"]["code"] == "idempotency_conflict"
+    keys = {call.request.headers["Idempotency-Key"] for call in attach.calls}
+    assert keys == {"xray-1"}
+    await engine.dispose()

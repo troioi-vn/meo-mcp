@@ -211,7 +211,7 @@ class GuardMiddleware(BaseHTTPMiddleware):
             return error("invalid_host", "The request Host is not allowed.", 421)
 
         if request.method in {"POST", "PUT", "PATCH"}:
-            is_upload = request.url.path == "/uploads"
+            is_upload = request.method == "PUT" and request.url.path == "/uploads"
             limit = UPLOAD_MAX_BYTES if is_upload else MAX_REQUEST_BODY_BYTES
             limit_text = "10 MiB" if is_upload else "1 MiB"
             raw_length = request.headers.get("content-length")
@@ -744,7 +744,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
             notes,
         )
 
-    @server.tool(annotations=create_annotations)
+    @server.tool(annotations=update_annotations)
     async def create_vaccination_photo_upload(
         pet_id: int,
         vaccination_id: int,
@@ -2200,7 +2200,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
             idempotency_key,
         )
 
-    @server.tool(annotations=create_annotations)
+    @server.tool(annotations=update_annotations)
     async def create_ledger_transaction_receipt_upload(
         ledger_id: int,
         transaction_id: int,
@@ -3027,7 +3027,6 @@ def create_app(settings: Settings | None = None) -> Starlette:
         "upload_ticket_expired": 401,
         "authorization_inactive": 401,
         "scope_required": 403,
-        "upload_too_large": 413,
         "upload_content_invalid": 415,
         "validation_error": 422,
         "target_mismatch": 409,

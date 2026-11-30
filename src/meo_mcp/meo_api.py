@@ -52,6 +52,10 @@ RECEIPT_MIME_EXTENSIONS = {
     "image/webp": ".webp",
     "application/pdf": ".pdf",
 }
+# Meo takes only these for pet, medical, and vaccination photos.
+UPLOAD_PHOTO_MIME_EXTENSIONS = {
+    mime: ext for mime, ext in PHOTO_MIME_EXTENSIONS.items() if mime != "image/webp"
+}
 
 
 UPLOAD_TICKET_PREFIX = "meo_upl_"
@@ -59,9 +63,9 @@ UPLOAD_TICKET_TTL_SECONDS = 15 * 60
 UPLOAD_MAX_BYTES = PHOTO_MAX_BYTES
 # kind -> (read scope, write scope, accepted types, stored file stem)
 UPLOAD_KINDS: dict[str, tuple[str, str, dict[str, str], str]] = {
-    "medical_record_photo": ("health:read", "health:write", PHOTO_MIME_EXTENSIONS, "photo"),
-    "vaccination_photo": ("health:read", "health:write", PHOTO_MIME_EXTENSIONS, "photo"),
-    "pet_photo": ("pets:read", "pets:write", PHOTO_MIME_EXTENSIONS, "photo"),
+    "medical_record_photo": ("health:read", "health:write", UPLOAD_PHOTO_MIME_EXTENSIONS, "photo"),
+    "vaccination_photo": ("health:read", "health:write", UPLOAD_PHOTO_MIME_EXTENSIONS, "photo"),
+    "pet_photo": ("pets:read", "pets:write", UPLOAD_PHOTO_MIME_EXTENSIONS, "photo"),
     "ledger_transaction_receipt": (
         "finance:read",
         "finance:write",
@@ -3845,8 +3849,6 @@ class MeoApi:
         _, _, accepted, stem = UPLOAD_KINDS[kind]
         if not content:
             self._error("upload_content_invalid", "The uploaded file is empty.", False)
-        if len(content) > UPLOAD_MAX_BYTES:
-            self._error("upload_too_large", "The uploaded file exceeds the 10 MiB limit.", False)
         mime = sniff_content_type(content)
         if mime not in accepted:
             names = ", ".join(sorted(accepted))

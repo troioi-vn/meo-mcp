@@ -103,7 +103,6 @@ Current tool error codes:
 | `upload_ticket_invalid` | no | — | `PUT /uploads` (401): send the `Authorization` header from a `create_*_upload` result unchanged |
 | `upload_ticket_expired` | no | — | `PUT /uploads` (401): call the `create_*_upload` tool again |
 | `upload_content_invalid` | no | — | `PUT /uploads` (415): send a non-empty file of an accepted type; the bytes decide, not `Content-Type` |
-| `upload_too_large` | no | — | `PUT /uploads` (413): send a file no larger than 10 MiB |
 | `relationship_mismatch` | no | — | Re-read sharing state; the caller's expected current roles no longer match |
 | `invitation_mismatch` | no | — | Stop; the fresh invitation preview does not match the expected pet or role |
 | `invitation_inactive` | no | `410` | Obtain a current invitation; this bearer link is no longer usable |

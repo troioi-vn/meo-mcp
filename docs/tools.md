@@ -1064,13 +1064,16 @@ Rules:
   would (expiry, revocation, grant, resource) and runs the same scope checks,
   so revoking a grant also kills its open tickets.
 - The ticket is single-use through Meo idempotency: re-sending the same file
-  replays the first result; a different file under the same ticket is a
-  `409 idempotency_conflict`. Create a new upload for a new file.
+  replays Meo's first write instead of attaching it twice; a different file
+  under the same ticket is a `409 idempotency_conflict`. Create a new upload
+  for a new file. Each `PUT` still verifies the target as it is now, so a retry
+  after the photo or receipt was replaced reports
+  `post_write_verification_failed`.
 - The file type comes from its first bytes; `Content-Type` and the file name
-  are ignored. Photos accept JPEG, PNG, WebP, and GIF; receipts JPEG, PNG,
-  WebP, and PDF. Meo still applies its own validation (medical, vaccination,
-  and pet photos are JPEG, PNG, or GIF there). Bodies may reach 10 MiB on this
-  path only; everything else keeps the 1 MiB request limit.
+  are ignored. Photos accept JPEG, PNG, and GIF (what Meo takes for pet,
+  medical, and vaccination photos); receipts JPEG, PNG, WebP, and PDF.
+  `accepted_content_types` on the ticket lists exactly these. Bodies may reach
+  10 MiB on this path only; everything else keeps the 1 MiB request limit.
 - The ticket travels in the `Authorization` header, never in the URL, so it
   stays out of access logs. It is never logged.
 
