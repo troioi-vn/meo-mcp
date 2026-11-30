@@ -64,7 +64,7 @@ merged release PR number.
 git fetch origin main
 MERGE=$(gh pr view "${PR}" --json mergeCommit --jq '.mergeCommit.oid')
 git show "${MERGE}:pyproject.toml"
-git tag -a "${NEW}" "${MERGE}" -m "${NEW} - <short title>" -F "${NOTES}"
+{ echo "${NEW} - <short title>"; echo; cat "${NOTES}"; } | git tag -a "${NEW}" "${MERGE}" -F -
 git push origin "refs/tags/${NEW}"
 gh release create "${NEW}" --verify-tag --latest \
   --title "${NEW} - <short title>" --notes-file "${NOTES}"
