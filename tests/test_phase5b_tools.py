@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from datetime import timedelta
 from ipaddress import ip_address
 from uuid import uuid4
@@ -605,7 +606,10 @@ async def test_health_photo_import_and_delete_are_guarded_and_verified(
     assert source.call_count == 4
     assert source.calls[0].request.headers["host"] == "images.example"
     assert b'name="expected_photo_id"' in vaccination_upload.calls[0].request.content
-    assert b'name="photo"; filename="photo.jpg"' in vaccination_upload.calls[0].request.content
+    assert re.search(
+        rb'name="photo"; filename="photo-[0-9a-f]{16}\.jpg"',
+        vaccination_upload.calls[0].request.content,
+    )
     assert b'name="base_version"' in medical_upload.calls[0].request.content
     assert json.loads(vaccination_delete.calls[0].request.content)["expected_photo_id"] == 51
     assert json.loads(medical_delete.calls[0].request.content) == {"base_version": "m2"}

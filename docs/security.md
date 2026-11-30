@@ -48,7 +48,8 @@ Requests pass through gateway guards before MCP or OAuth handlers:
 - **Body limit:** `POST`, `PUT`, and `PATCH` bodies are capped at 1 MiB using
   both declared and actual length. Invalid `Content-Length` is rejected. The
   guard, the SDK transport, and nginx are held to one number by
-  `MAX_REQUEST_BODY_BYTES`.
+  `MAX_REQUEST_BODY_BYTES`. The one exception is `PUT /uploads`, capped at
+  10 MiB (`UPLOAD_MAX_BYTES`) by the guard and by its own nginx location.
 - **Audience binding:** OAuth authorization and token requests must name the
   exact `{PUBLIC_BASE_URL}/mcp` resource. Access-token records are checked
   against the same resource.

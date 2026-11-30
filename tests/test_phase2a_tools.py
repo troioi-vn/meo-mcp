@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from datetime import timedelta
 from ipaddress import ip_address
 from uuid import uuid4
@@ -290,7 +291,9 @@ async def test_photo_upload_pins_public_host_forwards_multipart_and_verifies(
     assert "private" not in result["structuredContent"]["photo"]
     assert source.calls[0].request.headers["host"] == "images.example"
     assert b'name="base_version"' in upload.calls[0].request.content
-    assert b'name="photo"; filename="photo.jpg"' in upload.calls[0].request.content
+    assert re.search(
+        rb'name="photo"; filename="photo-[0-9a-f]{16}\.jpg"', upload.calls[0].request.content
+    )
     assert b"safe-image" in upload.calls[0].request.content
     assert len(pet_get.calls) == 2
     await engine.dispose()

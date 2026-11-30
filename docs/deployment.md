@@ -101,8 +101,10 @@ below.
 - Authorization-code token requests must carry the exact MCP resource audience.
   Refresh requests may omit it and retain their refresh token's bound audience;
   any supplied refresh audience must still match exactly. Browser origins,
-  request hosts, and the 1 MiB request-body limit are enforced before
-  application handlers.
+  request hosts, and the 1 MiB request-body limit (10 MiB on `PUT /uploads`)
+  are enforced before application handlers. nginx carries the same two limits
+  (`location = /uploads` in `nginx/`): reload it with the release that
+  changes them, and include an upload over 1 MiB in release acceptance.
 - Tool failures use MCP `isError` results containing stable JSON fields:
   `code`, `message`, `retryable`, and (when applicable) `upstream_status`.
 - Rollback means running the preceding application image against the current

@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 import structlog
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.auth.middleware.auth_context import auth_context_var
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.routes import build_metadata
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.caching import CacheHint
@@ -37,7 +39,7 @@ from starlette.routing import Mount, Route
 
 from .config import Settings, get_settings
 from .database import make_session_factory
-from .meo_api import MeoApi, MeoApiError
+from .meo_api import UPLOAD_MAX_BYTES, MeoApi, MeoApiError
 from .oauth import (
     ALLOWED_SCOPES,
     CLIENT_CREDENTIALS_EXTENSION,
@@ -218,16 +220,19 @@ class GuardMiddleware(BaseHTTPMiddleware):
             return error("invalid_host", "The request Host is not allowed.", 421)
 
         if request.method in {"POST", "PUT", "PATCH"}:
+            is_upload = request.method == "PUT" and request.url.path == "/uploads"
+            limit = UPLOAD_MAX_BYTES if is_upload else MAX_REQUEST_BODY_BYTES
+            limit_text = "10 MiB" if is_upload else "1 MiB"
             raw_length = request.headers.get("content-length")
             try:
                 declared_length = int(raw_length) if raw_length is not None else None
             except ValueError:
                 return error("invalid_content_length", "Content-Length must be an integer.", 400)
-            if declared_length is not None and declared_length > MAX_REQUEST_BODY_BYTES:
-                return error("request_too_large", "The request body exceeds 1 MiB.", 413)
+            if declared_length is not None and declared_length > limit:
+                return error("request_too_large", f"The request body exceeds {limit_text}.", 413)
             body = await request.body()
-            if len(body) > MAX_REQUEST_BODY_BYTES:
-                return error("request_too_large", "The request body exceeds 1 MiB.", 413)
+            if len(body) > limit:
+                return error("request_too_large", f"The request body exceeds {limit_text}.", 413)
             if request.url.path == "/token":
                 form = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
                 # RFC 6749 refresh requests do not need to repeat the RFC 8707
@@ -749,6 +754,28 @@ def create_app(settings: Settings | None = None) -> Starlette:
         )
 
     @server.tool(annotations=update_annotations)
+    async def create_vaccination_photo_upload(
+        pet_id: int,
+        vaccination_id: int,
+        expected_photo_id: int | None,
+        base_version: str,
+        idempotency_key: str,
+    ) -> CallToolResult:
+        """Upload a local image as the photo of an exact versioned vaccination.
+
+        Returns a short-lived single-use ticket and a curl command. Send the
+        file with it, outside the model; the PUT response is the verified record.
+        """
+        return await call(
+            api.create_vaccination_photo_upload,
+            pet_id,
+            vaccination_id,
+            expected_photo_id,
+            base_version,
+            idempotency_key,
+        )
+
+    @server.tool(annotations=update_annotations)
     async def upload_vaccination_photo_from_url(
         pet_id: int,
         vaccination_id: int,
@@ -853,6 +880,19 @@ def create_app(settings: Settings | None = None) -> Starlette:
             expected_record_date,
             base_version,
             idempotency_key,
+        )
+
+    @server.tool(annotations=create_annotations)
+    async def create_medical_record_photo_upload(
+        pet_id: int, record_id: int, base_version: str, idempotency_key: str
+    ) -> CallToolResult:
+        """Upload a local image to an exact versioned medical record.
+
+        Returns a short-lived single-use ticket and a curl command. Send the
+        file with it, outside the model; the PUT response is the verified record.
+        """
+        return await call(
+            api.create_medical_record_photo_upload, pet_id, record_id, base_version, idempotency_key
         )
 
     @server.tool(annotations=create_annotations)
@@ -1107,6 +1147,17 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def list_pet_photos(pet_id: int) -> CallToolResult:
         """List one pet's photos and the pet concurrency version."""
         return await call(api.list_pet_photos, pet_id)
+
+    @server.tool(annotations=create_annotations)
+    async def create_pet_photo_upload(
+        pet_id: int, base_version: str, idempotency_key: str
+    ) -> CallToolResult:
+        """Upload a local image as the new primary photo of an exact versioned pet.
+
+        Returns a short-lived single-use ticket and a curl command. Send the
+        file with it, outside the model; the PUT response is the verified photos.
+        """
+        return await call(api.create_pet_photo_upload, pet_id, base_version, idempotency_key)
 
     @server.tool(annotations=create_annotations)
     async def upload_pet_photo_from_url(
@@ -2161,6 +2212,28 @@ def create_app(settings: Settings | None = None) -> Starlette:
         )
 
     @server.tool(annotations=update_annotations)
+    async def create_ledger_transaction_receipt_upload(
+        ledger_id: int,
+        transaction_id: int,
+        expected_has_receipt: bool,
+        base_version: str,
+        idempotency_key: str,
+    ) -> CallToolResult:
+        """Upload a local JPEG, PNG, WebP or PDF receipt to an exact versioned transaction.
+
+        Returns a short-lived single-use ticket and a curl command. Send the
+        file with it, outside the model; the PUT response is the verified transaction.
+        """
+        return await call(
+            api.create_ledger_transaction_receipt_upload,
+            ledger_id,
+            transaction_id,
+            expected_has_receipt,
+            base_version,
+            idempotency_key,
+        )
+
+    @server.tool(annotations=update_annotations)
     async def upload_ledger_transaction_receipt_from_url(
         ledger_id: int,
         transaction_id: int,
@@ -2960,6 +3033,69 @@ def create_app(settings: Settings | None = None) -> Starlette:
                 issued.model_dump(mode="json", exclude_none=True), headers=token_error_headers
             )
 
+    upload_statuses = {
+        "upload_ticket_invalid": 401,
+        "upload_ticket_expired": 401,
+        "authorization_inactive": 401,
+        "scope_required": 403,
+        "upload_content_invalid": 415,
+        "validation_error": 422,
+        "target_mismatch": 409,
+        "concurrency_conflict": 409,
+        "idempotency_conflict": 409,
+    }
+
+    async def upload(request: Request) -> Response:
+        """PUT /uploads: the second half of a create_*_upload tool call.
+
+        The ticket rides in the Authorization header, never the URL, so it
+        stays out of access logs. The sealed MCP token is re-validated here
+        and bound as the auth context, so every scope and grant check runs
+        exactly as it would inside the tool.
+        """
+
+        def failure(exc: MeoApiError) -> JSONResponse:
+            payload = exc.payload
+            status = upload_statuses.get(payload.get("code"))
+            if status is None:
+                upstream = payload.get("upstream_status")
+                if isinstance(upstream, int) and 400 <= upstream < 500:
+                    status = upstream
+                else:
+                    status = 502 if payload.get("retryable") else 400
+            return JSONResponse({"error": payload}, status_code=status)
+
+        header = request.headers.get("authorization", "")
+        scheme, _, value = header.partition(" ")
+        try:
+            if scheme.lower() != "bearer":
+                raise MeoApiError(
+                    {
+                        "code": "upload_ticket_invalid",
+                        "message": "Send the upload ticket as a Bearer token.",
+                        "retryable": False,
+                    }
+                )
+            ticket = api.open_upload_ticket(value.strip())
+            access = await provider.load_access_token(ticket["token"])
+            if access is None:
+                raise MeoApiError(
+                    {
+                        "code": "authorization_inactive",
+                        "message": "Authorization is no longer active. Reconnect Meo Mai Moi.",
+                        "retryable": False,
+                    }
+                )
+            content = await request.body()
+            bound = auth_context_var.set(AuthenticatedUser(access))
+            try:
+                result = await api.complete_upload(ticket, content)
+            finally:
+                auth_context_var.reset(bound)
+        except MeoApiError as exc:
+            return failure(exc)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
     @asynccontextmanager
     async def lifespan(_: Starlette):
         async with server.session_manager.run():
@@ -2979,6 +3115,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
                 methods=["GET"],
             ),
             Route("/token", TokenEndpoint(), methods=["POST"]),
+            Route("/uploads", upload, methods=["PUT"]),
             Mount("/", mcp_app),
         ],
         lifespan=lifespan,
