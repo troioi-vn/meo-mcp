@@ -835,7 +835,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         pet_id: int,
         record_id: int,
         expected_record_type: Annotated[
-            str, Field(description="The record's current type; case and spacing are ignored.")
+            str, Field(description="The record's current type; case and surrounding whitespace are ignored.")
         ],
         expected_record_date: date,
         base_version: str,

@@ -946,7 +946,9 @@ health-only PAT that attempts either cross-domain finance mutation.
   type/name plus date, current record version, idempotency, and absence
   verification. Any linked ledger transaction is preserved. The medical
   record type is free text, so `expected_record_type` matches ignoring case
-  and surrounding spaces, in the gateway pre-check and again in Meo. The
+  and surrounding whitespace (inner spaces still count), in the gateway
+  pre-check and again in Meo (since meo-mai-moi #168; a Meo without it
+  answers a case mismatch with 409, so copy the type from a fresh read). The
   gateway forwards the caller's trimmed value, so exact retries replay.
 - Vaccination renewal requires the current active record's exact name, date,
   and version plus the successor name/administered date/due date/notes. Meo
