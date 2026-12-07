@@ -6,7 +6,9 @@
 authority. Trust is divided deliberately:
 
 - The MCP client is untrusted. It must pass OAuth, audience, scope, host,
-  origin, body-size, and schema checks.
+  origin, body-size, and schema checks. The one exception is
+  [anonymous discovery](#anonymous-discovery): a well-formed discovery request
+  with no credential skips the OAuth checks and reaches only the catalog.
 - The gateway is trusted to hold encrypted delegation material and translate
   requests, but Meo does not trust it to bypass normal user permissions.
 - Meo is authoritative for the user, account eligibility, data ownership,
@@ -70,6 +72,70 @@ Reverse proxies must preserve the public host and HTTPS scheme consistently
 with `PUBLIC_BASE_URL`. TLS termination, rate limits, firewall policy, backup,
 and runtime monitoring are deployment controls rather than application
 substitutes.
+
+## Anonymous discovery
+
+MCP directories (the official registry's consumers, Glama, Smithery, PulseMCP,
+MCP Inspector) introspect a server as a client with no account. To let them
+list and score the tools, a `POST /mcp` with **no `Authorization` header** may
+call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
+`tools/list`, `prompts/list`, `resources/list`, and `resources/templates/list`.
+
+- **Nothing new is exposed.** The tool catalog is the one in [tools.md](tools.md)
+  and is identical for every caller; prompts and resources are empty. These
+  methods never reach a tool handler, a grant, or Meo.
+- **Everything else still gets the OAuth challenge.** `tools/call`, the `GET`
+  stream, `subscriptions/listen`, batches, non-UTF-8 bodies, malformed JSON
+  (including `NaN` and `Infinity`), an invalid JSON-RPC
+  envelope (version, `id`, `method`, or non-object `params`), and anything
+  unlisted return `401` with `resource_metadata` and the full `scope` list, as
+  before. A well-formed envelope for a discovery method with invalid
+  method-specific params, such as `initialize` without `clientInfo`, reaches the
+  SDK, which rejects it with JSON-RPC `-32602` and no data.
+- **The JSON-RPC body decides**, not the `Mcp-Method` header; a mismatch is
+  refused by the SDK anyway.
+- **Any credential opts out.** A request carrying an `Authorization` header,
+  even an invalid or expired token, goes through the bearer check, so clients
+  refresh instead of carrying on half-authenticated.
+- **Defense in depth.** No auth context is bound on the anonymous path, so a
+  tool handler reached through it could not obtain a delegated token or call
+  Meo; it would fail input validation or `scope_required` first.
+- **Parser limits apply.** Python caps integer conversion at 4,300 digits, so a
+  request `id` longer than that gets the `401`. Use a string `id` instead.
+- Each anonymous request is logged as `anonymous_discovery` with its method.
+
+The MCP specification neither permits nor forbids per-method anonymous access;
+it only says authorization is optional and that clients start OAuth from a
+`401`. The cost is in clients that decide "needs sign-in" at connect time.
+Measured locally against the gateway:
+
+| Client | Strict `/mcp` | With anonymous discovery |
+|---|---|---|
+| Claude Code 2.1 | `claude mcp list`: Needs authentication | Connected; 191 tools; first call fails with "run /mcp to re-authenticate" |
+| Codex CLI 0.174 | `codex mcp list`: Not logged in | Not logged in (decided from OAuth metadata, unchanged); first call fails with `Authentication required` |
+| Cursor agent | `requires_authentication` | `ready`; the `GET` stream's `401` still makes it fetch OAuth metadata and register |
+
+What each client did in these runs:
+
+- **Claude Code** no longer reports that sign-in is needed at connect. The
+  first tool call fails and names `/mcp` as the way to sign in.
+- **Codex** keeps reporting "Not logged in", because it decides from the OAuth
+  metadata. The first tool call fails with `Authentication required`, which does
+  not name `codex mcp login`.
+- **Cursor** reports the server ready, but still starts OAuth discovery and
+  registration at connect because of the `GET` stream's `401`.
+
+These are the only clients measured. Third-party reports
+([LambdaTest #23](https://github.com/LambdaTest/mcp-server-guide/issues/23),
+[LogBrew #154](https://github.com/LogBrewCo/mcp/issues/154)) describe
+custom-connector UIs, such as grok.com and McpMux, that never offer OAuth once
+`initialize` succeeds. Those clients need strict mode: set
+`ANONYMOUS_DISCOVERY_ENABLED=false` and every MCP request without an
+`Authorization` header gets the `401` challenge again, `initialize` included.
+Directories then lose the catalog.
+
+The anonymous `tools/list` is about 120 KiB of JSON. It carries the one-hour
+cache hint, but nginx applies no rate limit to it yet.
 
 ## OAuth controls
 

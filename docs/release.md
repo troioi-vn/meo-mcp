@@ -30,7 +30,10 @@ git diff --check
 
 After the bump PR merges, confirm Woodpecker passed and deployed the exact
 `origin/dev` SHA. Check public and loopback `/health`, OAuth and protected
-resource metadata, and the unauthenticated MCP `401` challenge. When OAuth or
+resource metadata, and the `401` challenge on an unauthenticated `tools/call`.
+With `ANONYMOUS_DISCOVERY_ENABLED` on (the default), an unauthenticated
+`tools/list` returns `200` and the catalog; with it off, it returns the same
+`401` challenge. When OAuth or
 tools changed, complete a narrow real-client OAuth flow, run `tools/list`,
 and call the smallest representative tool.
 

@@ -12,6 +12,14 @@ Do not configure a bearer token manually. Point the client at
 `<MCP_BASE_URL>/mcp`; OAuth discovery supplies the authorization server and the
 currently advertised narrow read and write scopes.
 
+By default the gateway lists its tools without an account, for MCP
+directories. Seeing the tools therefore does not mean the client is signed in:
+some clients show the server as connected until the first tool call returns
+`401`. Authenticate explicitly when the client offers it. If a client never
+offers sign-in, ask the gateway operator for
+[strict mode](security.md#anonymous-discovery), which restores the `401` on
+every unauthenticated request.
+
 An agent that runs without a browser uses an agent client instead; see
 [Headless agents](#headless-agents-client-credentials).
 
@@ -195,14 +203,20 @@ openclaw mcp probe meo-mai-moi
 openclaw mcp reload
 ```
 
-`openclaw mcp probe` is the configuration and authentication check. `openclaw
-mcp reload` refreshes CLI/runtime configuration but does not retrofit native
-MCP tools into an already-created agent thread. Ask the user for `/new` or
-`/reset`, then confirm with a native `list_pets` call. An empty or unrelated
+`openclaw mcp probe` checks configuration, connectivity, and discovery. It is
+not proof of sign-in: the gateway answers discovery without a token, so a probe
+can pass before OAuth has run. `openclaw mcp reload` refreshes CLI/runtime
+configuration but does not retrofit native MCP tools into an already-created
+agent thread. Ask the user for `/new` or `/reset`, then confirm the grant with
+a native `list_pets` call (it needs `pets:read`); an `Authentication required`
+or `401` there means the client has no usable credential: either OAuth has not
+completed, or the token expired or was rejected and the client must refresh or
+sign in again. An empty or unrelated
 `tool_search` result is not proof that the Meo server lacks tools. If a later
 call reports `insufficient_scope`, add only the missing domain's read/write
-pair and repeat OAuth. Expired-code cases need a new login; projection failure
-after a successful probe needs a session reset, not another authorization. See
+pair and repeat OAuth. Expired-code cases need a new login. Missing tools after
+OAuth completed and the probe passed need a session reset, not another
+authorization. See
 OpenClaw's [native MCP documentation](https://docs.openclaw.ai/cli/mcp) for
 current command details.
 
@@ -274,13 +288,14 @@ Sanctum tokens are deleted at once, so the next tool call fails.
 | Symptom | Meaning / next action |
 |---------|-----------------------|
 | Initial `401 invalid_token` | Normal discovery trigger; start the client's OAuth action |
+| Server shows connected and lists tools, but every call fails with `Authentication required` or "sign in" | The client has the catalog but no usable credential: it discovered anonymously and never ran OAuth, or its token expired or was rejected. Let it refresh, or start its OAuth action: `/mcp` in Claude Code, `codex mcp login meo-mai-moi`, `agent mcp login meo-mai-moi` in Cursor |
 | Consent says the account is ineligible | Use an account authorized for that environment; operators manage live policy privately |
 | Redirect or PKCE error | Remove stale registration/auth state and reconnect with a current OAuth-capable client |
 | `authorization_inactive` or upstream `401` | Reconnect to create a new delegated grant |
 | `upstream_rate_limited` / retryable `5xx` | Back off and retry later |
 | Tools do not refresh after a release | Restart/reload the client and run tool discovery again; a `2026-07-28` client may hold the catalog for up to an hour |
 | `-32020` header mismatch | A proxy in front of the client stripped or rewrote `Mcp-Protocol-Version`, `Mcp-Method`, or `Mcp-Name`. Under `2026-07-28` these must reach the gateway unmodified |
-| OpenClaw probe OK but tools missing in chat | Start a new session with `/new` or `/reset`; do not reauthorize |
+| OpenClaw probe OK but tools missing in chat | If OAuth completed, start a new session with `/new` or `/reset` and do not reauthorize. A probe alone does not prove sign-in; if `list_pets` returns `401` or `Authentication required`, the credential is missing or unusable: sign in, or let the client refresh |
 | OpenClaw expired authorization code | Start a new `mcp login`; never reuse the old code |
 
 Never paste access tokens, refresh tokens, authorization URLs, callback query

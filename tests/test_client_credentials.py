@@ -191,17 +191,23 @@ async def test_metadata_and_capabilities_advertise_the_extension(tmp_path) -> No
     engine, _, _, app, client = await gateway(tmp_path, "meta.db")
     async with app.router.lifespan_context(app), client:
         metadata = (await client.get("/.well-known/oauth-authorization-server")).json()
-        initialized = await client.post(
+        discovered = await client.post(
             "/mcp",
-            headers={"Accept": "application/json, text/event-stream"},
+            headers={
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Protocol-Version": LATEST_PROTOCOL_VERSION,
+                "Mcp-Method": "server/discover",
+            },
             json={
                 "jsonrpc": "2.0",
                 "id": 1,
-                "method": "initialize",
+                "method": "server/discover",
                 "params": {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test", "version": "1.0"},
+                    "_meta": {
+                        PROTOCOL_VERSION_META_KEY: LATEST_PROTOCOL_VERSION,
+                        CLIENT_CAPABILITIES_META_KEY: {},
+                        CLIENT_INFO_META_KEY: {"name": "test", "version": "1.0"},
+                    }
                 },
             },
         )
@@ -210,8 +216,10 @@ async def test_metadata_and_capabilities_advertise_the_extension(tmp_path) -> No
     assert "client_secret_basic" in metadata["token_endpoint_auth_methods_supported"]
     assert metadata["registration_endpoint"].endswith("/register")
     assert metadata["code_challenge_methods_supported"] == ["S256"]
-    # Unauthenticated MCP calls still get the challenge, not the catalog.
-    assert initialized.status_code == 401
+    # An anonymous handshake is how a headless agent learns the extension exists.
+    assert discovered.status_code == 200
+    capabilities = discovered.json()["result"]["capabilities"]
+    assert CLIENT_CREDENTIALS_EXTENSION in capabilities["extensions"]
     await engine.dispose()
 
 

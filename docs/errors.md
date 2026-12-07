@@ -44,7 +44,11 @@ Representative codes include `invalid_request`, `invalid_redirect_uri`,
 
 An MCP request without a usable bearer token receives `401` with an
 `invalid_token` response and a `WWW-Authenticate` header pointing to protected
-resource metadata. Clients should follow discovery and OAuth rather than ask a
+resource metadata. A well-formed anonymous discovery request is the exception
+when no `Authorization` header is sent and `ANONYMOUS_DISCOVERY_ENABLED` is on
+(the default); see [security.md](security.md#anonymous-discovery) for the
+encoding and envelope rules. A discovery request that breaks them, and any
+request with an invalid token, gets the `401`. Clients should follow discovery and OAuth rather than ask a
 user to paste tokens.
 
 The browser callback deliberately returns only:
