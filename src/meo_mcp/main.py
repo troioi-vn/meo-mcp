@@ -3024,7 +3024,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     # The SDK wraps its transport in RequireAuthMiddleware. Anonymous discovery
     # goes to the same transport without that wrapper; no auth context is bound,
-    # so even a tool handler reached this way would refuse with scope_required.
+    # so even a tool handler reached this way could not get a delegated token.
     unauthenticated_transport = StreamableHTTPASGIApp(server.session_manager)
 
     class McpEndpoint:

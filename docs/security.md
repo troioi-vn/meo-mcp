@@ -98,7 +98,10 @@ call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
   even an invalid or expired token, goes through the bearer check, so clients
   refresh instead of carrying on half-authenticated.
 - **Defense in depth.** No auth context is bound on the anonymous path, so a
-  tool handler reached through it would still refuse with `scope_required`.
+  tool handler reached through it could not obtain a delegated token or call
+  Meo; it would fail input validation or `scope_required` first.
+- **Parser limits apply.** Python caps integer conversion at 4,300 digits, so a
+  request `id` longer than that gets the `401`. Use a string `id` instead.
 - Each anonymous request is logged as `anonymous_discovery` with its method.
 
 The MCP specification neither permits nor forbids per-method anonymous access;
