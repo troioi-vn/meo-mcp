@@ -197,7 +197,8 @@ def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
     if request.method != "POST" or "authorization" in request.headers:
         return None
     try:
-        message = json.loads(body, parse_constant=_reject_constant)
+        # Decode first: json.loads would also accept UTF-16 and UTF-32 bytes.
+        message = json.loads(body.decode("utf-8"), parse_constant=_reject_constant)
     # Deep nesting raises RecursionError; either way the bearer check answers.
     except (ValueError, RecursionError):
         return None

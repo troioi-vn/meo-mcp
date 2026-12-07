@@ -6,7 +6,9 @@
 authority. Trust is divided deliberately:
 
 - The MCP client is untrusted. It must pass OAuth, audience, scope, host,
-  origin, body-size, and schema checks.
+  origin, body-size, and schema checks. The one exception is
+  [anonymous discovery](#anonymous-discovery): a well-formed discovery request
+  with no credential skips the OAuth checks and reaches only the catalog.
 - The gateway is trusted to hold encrypted delegation material and translate
   requests, but Meo does not trust it to bypass normal user permissions.
 - Meo is authoritative for the user, account eligibility, data ownership,
@@ -83,7 +85,8 @@ call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
   and is identical for every caller; prompts and resources are empty. These
   methods never reach a tool handler, a grant, or Meo.
 - **Everything else still gets the OAuth challenge.** `tools/call`, the `GET`
-  stream, `subscriptions/listen`, batches, malformed JSON, an invalid JSON-RPC
+  stream, `subscriptions/listen`, batches, non-UTF-8 bodies, malformed JSON
+  (including `NaN` and `Infinity`), an invalid JSON-RPC
   envelope (version, `id`, `method`, or non-object `params`), and anything
   unlisted return `401` with `resource_metadata` and the full `scope` list, as
   before. A well-formed envelope for a discovery method with invalid

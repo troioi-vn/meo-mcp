@@ -229,6 +229,11 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
                 headers={**LEGACY, "Content-Type": "application/json"},
                 content=b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"x":NaN}}',
             )
+            utf16 = await client.post(
+                "/mcp",
+                headers={**LEGACY, "Content-Type": "application/json"},
+                content='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'.encode("utf-16"),
+            )
             too_deep = await client.post(
                 "/mcp",
                 headers={**LEGACY, "Content-Type": "application/json"},
@@ -256,6 +261,7 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
         bool_id,
         list_params,
         nan_param,
+        utf16,
         too_deep,
         not_json,
         stream,

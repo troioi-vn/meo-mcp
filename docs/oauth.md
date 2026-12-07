@@ -31,10 +31,11 @@ Given an MCP resource of `{PUBLIC_BASE_URL}/mcp`, clients discover OAuth from:
 An unauthenticated MCP request returns `401` with a `WWW-Authenticate` header
 whose `resource_metadata` parameter points to the path-scoped protected-resource
 document. The exception is anonymous discovery, on by default: with no
-`Authorization` header, the handshake requests and the catalog lists answer
-`200` and `notifications/initialized` answers `202` (see
-[security.md](security.md#anonymous-discovery)), and the first `tools/call`
-carries the challenge instead. With `ANONYMOUS_DISCOVERY_ENABLED=false`, those
+`Authorization` header, a well-formed handshake or catalog request answers
+`200` and `notifications/initialized` answers `202`, and the first `tools/call`
+carries the challenge instead. A request that fails the encoding or JSON-RPC
+envelope checks in [security.md](security.md#anonymous-discovery), such as a
+`tools/list` without an `id`, still gets the `401` challenge. With `ANONYMOUS_DISCOVERY_ENABLED=false`, those
 requests get the `401` challenge too.
 
 The challenge advertises the full `scopes_supported` catalog so clients that
