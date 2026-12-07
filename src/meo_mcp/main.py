@@ -162,21 +162,20 @@ def mcp_protocol_fields(request: Request) -> dict[str, str | None]:
 
 
 # What a caller with no Authorization header may ask without an account:
-# 2026-07-28 `server/discover`, liveness, and the catalogs. The tool catalog is
-# already public in docs/tools.md; prompts and resources are advertised but
-# empty. None of these reach a tool handler, a grant, or Meo. Everything else
-# keeps the 401 challenge that starts OAuth.
+# liveness and the catalogs. The tool catalog is already public in
+# docs/tools.md; prompts and resources are advertised but empty. None of these
+# reach a tool handler, a grant, or Meo. Everything else keeps the 401
+# challenge that starts OAuth.
 #
-# Legacy `initialize` is deliberately absent: clients open the browser for OAuth
-# only when their first request is refused, and answering it leaves them
-# "Connected" with nothing they can call. `notifications/initialized` stays: it
-# is a no-op 202 in stateless mode, and refusing it would only surprise a
-# client that handshook before sending its token. Slot4Me uses the same list.
-# See docs/security.md for the measurements.
+# The handshakes are deliberately absent: legacy `initialize` and 2026-07-28
+# `server/discover` are what a client uses to decide it is connected, and it
+# opens the browser for OAuth only when that first request is refused.
+# `notifications/initialized` stays: it is a no-op 202 in stateless mode, and
+# refusing it would only surprise a client that handshook before sending its
+# token. See docs/security.md for the measurements.
 ANONYMOUS_DISCOVERY_METHODS = frozenset(
     {
         "notifications/initialized",
-        "server/discover",
         "ping",
         "tools/list",
         "prompts/list",

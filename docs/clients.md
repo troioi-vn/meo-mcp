@@ -13,12 +13,10 @@ Do not configure a bearer token manually. Point the client at
 currently advertised narrow read and write scopes.
 
 By default the gateway lists its tools without an account, for MCP
-directories, but refuses `initialize` without a token, so a client that opens
-with the classic handshake (Cursor) asks for sign-in at connect. Seeing the
-tools still does not mean the client is signed in: Claude Code opens with the
-`2026-07-28` `server/discover`, which is answered anonymously, and shows the
-server as connected until the first tool call returns `401`. Run `/mcp` there
-to sign in. If a client never offers sign-in, ask the gateway operator for
+directories, but refuses both handshakes (`initialize` and `server/discover`)
+without a token, so Claude Code, Codex, and Cursor all report that sign-in is
+needed at connect. Seeing the tools still does not mean the client is signed
+in. If a client never offers sign-in, ask the gateway operator for
 [strict mode](security.md#anonymous-discovery), which restores the `401` on
 every unauthenticated request.
 
@@ -206,8 +204,7 @@ openclaw mcp reload
 ```
 
 `openclaw mcp probe` checks configuration, connectivity, and discovery. It is
-not proof of sign-in: the gateway answers `server/discover` and `tools/list`
-without a token, so a probe can pass before OAuth has run. `openclaw mcp reload` refreshes CLI/runtime
+not proof of sign-in: the gateway answers `tools/list` without a token, so a probe can pass before OAuth has run. `openclaw mcp reload` refreshes CLI/runtime
 configuration but does not retrofit native MCP tools into an already-created
 agent thread. Ask the user for `/new` or `/reset`, then confirm the grant with
 a native `list_pets` call (it needs `pets:read`); an `Authentication required`

@@ -1,7 +1,7 @@
 """MCP directories list the catalog without an account; nothing else opens.
 
-`initialize` and tool calls without a token must keep the exact 401 challenge
-OAuth clients start from, and a request that carries any credential must be
+The handshakes (`initialize`, `server/discover`) and tool calls without a token
+must keep the exact 401 challenge OAuth clients start from, and a request that carries any credential must be
 judged by the bearer check as before.
 """
 
@@ -175,7 +175,8 @@ async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp
 
 
 @pytest.mark.asyncio
-async def test_anonymous_modern_client_discovers_without_a_handshake(tmp_path) -> None:
+async def test_anonymous_modern_client_lists_tools_but_cannot_discover(tmp_path) -> None:
+    """`server/discover` decides "connected"; the catalog needs no handshake."""
     settings = settings_for(tmp_path)
     app = create_app(settings)
     async with (
@@ -195,8 +196,7 @@ async def test_anonymous_modern_client_discovers_without_a_handshake(tmp_path) -
             json=rpc("tools/list", 2, {"_meta": MODERN_META}),
         )
 
-    assert discovered.status_code == 200
-    assert discovered.json()["result"]["supportedVersions"] == [LATEST_PROTOCOL_VERSION]
+    assert_oauth_challenge(discovered)
     assert listed.status_code == 200
     assert listed.json()["result"]["tools"][0]["name"] == "list_pets"
 
@@ -364,7 +364,7 @@ async def test_invalid_discovery_params_get_a_protocol_error_without_data(tmp_pa
         ) as client,
     ):
         missing = await client.post(
-            "/mcp", headers=modern("server/discover"), json=rpc("server/discover")
+            "/mcp", headers=modern("tools/list"), json=rpc("tools/list", params={"_meta": {}})
         )
         bad_cursor = await client.post(
             "/mcp", headers=LEGACY, json=rpc("tools/list", params={"cursor": 5})

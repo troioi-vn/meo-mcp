@@ -9,7 +9,7 @@ authority. Trust is divided deliberately:
   origin, body-size, and schema checks. The one exception is
   [anonymous discovery](#anonymous-discovery): a well-formed discovery request
   with no credential skips the OAuth checks and reaches only the catalog.
-  `initialize` is not one of them.
+  The `initialize` and `server/discover` handshakes are not among them.
 - The gateway is trusted to hold encrypted delegation material and translate
   requests, but Meo does not trust it to bypass normal user permissions.
 - Meo is authoritative for the user, account eligibility, data ownership,
@@ -79,15 +79,15 @@ substitutes.
 MCP directories (the official registry's consumers, Glama, Smithery, PulseMCP,
 MCP Inspector) introspect a server as a client with no account. To let them
 list and score the tools, a `POST /mcp` with **no `Authorization` header** may
-call `server/discover`, `notifications/initialized`, `ping`, `tools/list`,
-`prompts/list`, `resources/list`, and `resources/templates/list`. Slot4Me
-answers the same way.
+call `tools/list`, `prompts/list`, `resources/list`,
+`resources/templates/list`, `ping`, and `notifications/initialized`.
 
-- **`initialize` gets the challenge.** A pre-2026 client opens with
-  `initialize` and starts OAuth only when that first request is refused, so it
-  stays outside the list. `notifications/initialized` stays inside: it is a
-  no-op `202` in stateless mode. A `2026-07-28` client needs no handshake and
-  can call `tools/list` directly.
+- **The handshakes get the challenge.** `initialize` (pre-2026) and
+  `server/discover` (`2026-07-28`) are what a client uses to decide it is
+  connected, and clients start OAuth only when that first request is refused.
+  Both return the `401`. `notifications/initialized` stays open: it is a no-op
+  `202` in stateless mode. A `2026-07-28` client needs no handshake and can
+  call `tools/list` directly, so directories still read the catalog.
 
 - **Nothing new is exposed.** The tool catalog is the one in [tools.md](tools.md)
   and is identical for every caller; prompts and resources are empty. These
@@ -98,8 +98,8 @@ answers the same way.
   envelope (version, `id`, `method`, or non-object `params`), and anything
   unlisted return `401` with `resource_metadata` and the full `scope` list, as
   before. A well-formed envelope for a discovery method with invalid
-  method-specific params, such as `server/discover` without its `_meta`, reaches
-  the SDK, which rejects it with JSON-RPC `-32602` and no data.
+  method-specific params, such as a `2026-07-28` `tools/list` with an empty
+  `_meta`, reaches the SDK, which rejects it with JSON-RPC `-32602` and no data.
 - **The JSON-RPC body decides**, not the `Mcp-Method` header; a mismatch is
   refused by the SDK anyway.
 - **Any credential opts out.** A request carrying an `Authorization` header,
@@ -114,35 +114,32 @@ answers the same way.
 
 The MCP specification neither permits nor forbids per-method anonymous access;
 it only says authorization is optional and that clients start OAuth from a
-`401`. The cost is in clients that decide "needs sign-in" from whichever request
-they send first. Measured locally against the gateway in December 2026:
+`401`. Clients decide "connected" or "needs sign-in" from the first request
+they send, so that request must be refused. Measured locally against the
+gateway in December 2026:
 
-| Client | Opens with | Strict `/mcp` | Default (this list) |
+| Client | Opens with | Strict `/mcp` | Default |
 |---|---|---|---|
-| Claude Code 2.1.337 | `server/discover` (2026-07-28) | `claude mcp list`: Needs authentication | Connected; first call fails with "needs you to sign in again (run /mcp to re-authenticate)" |
-| Codex CLI 0.174 | OAuth metadata | `codex mcp list`: Not logged in | Not logged in (unchanged); `codex mcp add` starts OAuth itself |
+| Claude Code 2.1.337 | `server/discover` (`2026-07-28`) | `claude mcp list`: Needs authentication | Needs authentication |
+| Codex CLI 0.174 | OAuth metadata | `codex mcp list`: Not logged in | Not logged in; `codex mcp add` starts OAuth itself |
 | Cursor agent 2026.07.16 | `initialize` | `requires_authentication` | `requires_authentication` |
 
-What each client did in these runs:
-
-- **Claude Code** now speaks `2026-07-28` and opens with `server/discover`,
-  which is anonymous, so it still reports Connected and fails at the first tool
-  call, naming `/mcp` as the way to sign in. A local run with `server/discover`
-  also refused showed "Needs authentication"; that would cost directories and
-  headless agents the anonymous capability check, so it is not done.
-- **Codex** decides from the OAuth metadata either way.
-- **Cursor** opens with `initialize`, gets the `401`, and reports that sign-in
-  is needed.
-
-These are the only clients measured. Third-party reports
+With `server/discover` answered anonymously, Claude Code reported Connected
+and failed only at the first tool call ("run /mcp to re-authenticate"); with
+`initialize` answered, Cursor reported `ready`. Third-party reports
 ([LambdaTest #23](https://github.com/LambdaTest/mcp-server-guide/issues/23),
 [LogBrew #154](https://github.com/LogBrewCo/mcp/issues/154)) describe
 custom-connector UIs, such as grok.com and McpMux, that never offer OAuth once
-`initialize` succeeds; refusing `initialize` is for them. A client that still
-connects without signing in needs strict mode: set
+`initialize` succeeds.
+
+**The trade-off.** Directories lose the anonymous capability check: a
+`server/discover` without a token gets the `401` with `resource_metadata`,
+which is the honest answer ("this server needs OAuth"). They can still list
+tools. Headless agents use client credentials and learn the grant from the
+authorization-server metadata; they see the capabilities once they hold a
+token. A client that still connects without signing in needs strict mode: set
 `ANONYMOUS_DISCOVERY_ENABLED=false` and every MCP request without an
-`Authorization` header gets the `401` challenge. Directories then lose the
-catalog.
+`Authorization` header gets the `401`. Directories then lose the catalog too.
 
 The anonymous `tools/list` is about 120 KiB of JSON. It carries the one-hour
 cache hint, but nginx applies no rate limit to it yet.

@@ -31,12 +31,12 @@ Given an MCP resource of `{PUBLIC_BASE_URL}/mcp`, clients discover OAuth from:
 An unauthenticated MCP request returns `401` with a `WWW-Authenticate` header
 whose `resource_metadata` parameter points to the path-scoped protected-resource
 document. The exception is anonymous discovery, on by default: with no
-`Authorization` header, a well-formed `server/discover`, `ping`, or catalog
-request reaches the SDK, which answers `200` (`202` for
-`notifications/initialized`). `initialize` always gets the challenge, because
-that refusal is what makes a pre-2026 client start OAuth. A `200` can still
-carry a JSON-RPC error, such as `-32602` for a `server/discover` without its
-`_meta`; check the body for `error` before treating discovery as successful. A request that fails the encoding or JSON-RPC
+`Authorization` header, a well-formed `ping` or catalog request reaches the SDK,
+which answers `200` (`202` for `notifications/initialized`). The handshakes,
+`initialize` and `server/discover`, always get the challenge, because that
+refusal is what makes a client start OAuth. A `200` can still carry a JSON-RPC
+error, such as `-32602` for a `2026-07-28` `tools/list` with an empty `_meta`;
+check the body for `error` before treating discovery as successful. A request that fails the encoding or JSON-RPC
 envelope checks in [security.md](security.md#anonymous-discovery), such as a
 `tools/list` without an `id`, still gets the `401` challenge. With `ANONYMOUS_DISCOVERY_ENABLED=false`, those
 requests get the `401` challenge too.
@@ -155,7 +155,7 @@ Exchanges succeed only when both flags are on: `AGENT_CLIENTS_ENABLED=true`
 here and `MCP_AGENT_CLIENTS_ENABLED=true` in Meo. Discovery follows the
 gateway flag alone: with it on, `client_credentials` appears in
 `grant_types_supported` and the extension under `capabilities.extensions` in
-`server/discover`, whatever Meo says. If only the gateway flag is on, every
+an authenticated `server/discover`, whatever Meo says. If only the gateway flag is on, every
 exchange gets `invalid_client`, so turn Meo's flag on first and the
 gateway's second. Repeated `client_id`, `client_secret` or `scope` parameters
 are `invalid_request`.
