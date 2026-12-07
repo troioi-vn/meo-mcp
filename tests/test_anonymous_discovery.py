@@ -344,8 +344,11 @@ async def test_disabled_anonymous_discovery_refuses_every_discovery_method(tmp_p
         notified = await client.post(
             "/mcp", headers=LEGACY, json=rpc("notifications/initialized", None)
         )
+        prompts = await client.post("/mcp", headers=LEGACY, json=rpc("prompts/list"))
+        resources = await client.post("/mcp", headers=LEGACY, json=rpc("resources/list"))
+        templates = await client.post("/mcp", headers=LEGACY, json=rpc("resources/templates/list"))
 
-    for response in (listed, pinged, discovered, notified):
+    for response in (listed, pinged, discovered, notified, prompts, resources, templates):
         assert_oauth_challenge(response)
 
 

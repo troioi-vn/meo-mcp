@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Exercise the 2026-07-28 stateless path against a running gateway.
 
-Claude Code 2.1.337 speaks this revision, but only after OAuth in an
-interactive session, and Cursor still uses the legacy `initialize` handshake.
-A regression on the modern path can go unnoticed in a smoke test, so this
-script drives it directly.
+Claude Code 2.1.337 opens with this revision's `server/discover`, before
+OAuth, while Cursor still uses the legacy `initialize` handshake. This script
+drives the authenticated modern path, which a connect-only smoke test never
+reaches: every MCP request here carries a bearer token.
 
 It completes a real OAuth grant with an HTTP client alone, then makes
 authenticated calls with no handshake. Intended for a local or development
