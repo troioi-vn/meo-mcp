@@ -193,11 +193,15 @@ def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
         return None
     try:
         message = json.loads(body)
-    except ValueError:
+    # Deep nesting raises RecursionError; either way the bearer check answers.
+    except (ValueError, RecursionError):
         return None
     if not isinstance(message, dict):
         return None
     method = message.get("method")
+    # An object or array here is unhashable; it must reach the 401, not a 500.
+    if not isinstance(method, str):
+        return None
     return method if method in ANONYMOUS_DISCOVERY_METHODS else None
 
 

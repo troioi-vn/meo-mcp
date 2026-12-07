@@ -203,12 +203,40 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
                 "/mcp", headers=modern("tools/list"), json=rpc("tools/call", params=call)
             )
             batch = await client.post("/mcp", headers=LEGACY, json=[rpc("tools/list")])
+            # Malformed input must not turn the challenge into a server error.
+            object_method = await client.post(
+                "/mcp", headers=LEGACY, json={"jsonrpc": "2.0", "id": 1, "method": {}}
+            )
+            array_method = await client.post(
+                "/mcp", headers=LEGACY, json={"jsonrpc": "2.0", "id": 1, "method": []}
+            )
+            too_deep = await client.post(
+                "/mcp",
+                headers={**LEGACY, "Content-Type": "application/json"},
+                content=b"[" * 100_000 + b"]" * 100_000,
+            )
+            not_json = await client.post(
+                "/mcp",
+                headers={**LEGACY, "Content-Type": "application/json"},
+                content=b"{not json",
+            )
             stream = await client.get("/mcp", headers={"Accept": "text/event-stream"})
             subscribe = await client.post(
                 "/mcp", headers=modern("subscriptions/listen"), json=rpc("subscriptions/listen")
             )
 
-    for response in (legacy, modern_call, disguised, batch, stream, subscribe):
+    for response in (
+        legacy,
+        modern_call,
+        disguised,
+        batch,
+        object_method,
+        array_method,
+        too_deep,
+        not_json,
+        stream,
+        subscribe,
+    ):
         assert_oauth_challenge(response)
     assert not meo.called
 

@@ -83,8 +83,9 @@ call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
   and is identical for every caller; prompts and resources are empty. These
   methods never reach a tool handler, a grant, or Meo.
 - **Everything else still gets the OAuth challenge.** `tools/call`, the `GET`
-  stream, `subscriptions/listen`, batches, and anything unlisted return `401`
-  with `resource_metadata` and the full `scope` list, as before.
+  stream, `subscriptions/listen`, batches, malformed JSON, a non-string
+  `method`, and anything unlisted return `401` with `resource_metadata` and the
+  full `scope` list, as before.
 - **The JSON-RPC body decides**, not the `Mcp-Method` header; a mismatch is
   refused by the SDK anyway.
 - **Any credential opts out.** A request carrying an `Authorization` header,
@@ -105,12 +106,24 @@ Measured locally against the gateway:
 | Codex CLI 0.174 | `codex mcp list`: Not logged in | Not logged in (decided from OAuth metadata, unchanged); first call fails with `Authentication required` |
 | Cursor agent | `requires_authentication` | `ready`; the `GET` stream's `401` still makes it fetch OAuth metadata and register |
 
-No client is locked out: the first `tools/call` returns the same challenge and
-each client then asks for sign-in. Sign-in moves from connect time to first
-use. Third-party reports describe custom-connector UIs that never offer OAuth
-once `initialize` succeeds. If such a client matters, set
-`ANONYMOUS_DISCOVERY_ENABLED=false` to restore a `401` on every unauthenticated
-request; directories then lose the catalog.
+What each client did in these runs:
+
+- **Claude Code** no longer reports that sign-in is needed at connect. The
+  first tool call fails and names `/mcp` as the way to sign in.
+- **Codex** keeps reporting "Not logged in", because it decides from the OAuth
+  metadata. The first tool call fails with `Authentication required`, which does
+  not name `codex mcp login`.
+- **Cursor** reports the server ready, but still starts OAuth discovery and
+  registration at connect because of the `GET` stream's `401`.
+
+These are the only clients measured. Third-party reports
+([LambdaTest #23](https://github.com/LambdaTest/mcp-server-guide/issues/23),
+[LogBrew #154](https://github.com/LogBrewCo/mcp/issues/154)) describe
+custom-connector UIs, such as grok.com and McpMux, that never offer OAuth once
+`initialize` succeeds. Those clients need strict mode: set
+`ANONYMOUS_DISCOVERY_ENABLED=false` and every MCP request without an
+`Authorization` header gets the `401` challenge again, `initialize` included.
+Directories then lose the catalog.
 
 The anonymous `tools/list` is about 120 KiB of JSON. It carries the one-hour
 cache hint, but nginx applies no rate limit to it yet.
