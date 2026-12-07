@@ -12,6 +12,11 @@ Do not configure a bearer token manually. Point the client at
 `<MCP_BASE_URL>/mcp`; OAuth discovery supplies the authorization server and the
 currently advertised narrow read and write scopes.
 
+The gateway lists its tools without an account, for MCP directories. Seeing
+the tools therefore does not mean the client is signed in: some clients show
+the server as connected until the first tool call returns `401`. Authenticate
+explicitly when the client offers it.
+
 An agent that runs without a browser uses an agent client instead; see
 [Headless agents](#headless-agents-client-credentials).
 
@@ -274,6 +279,7 @@ Sanctum tokens are deleted at once, so the next tool call fails.
 | Symptom | Meaning / next action |
 |---------|-----------------------|
 | Initial `401 invalid_token` | Normal discovery trigger; start the client's OAuth action |
+| Server shows connected and lists tools, but every call fails with `Authentication required` or "sign in" | The client discovered the catalog anonymously and has not run OAuth yet. Start its OAuth action: `/mcp` in Claude Code, `codex mcp login meo-mai-moi`, `agent mcp login meo-mai-moi` in Cursor |
 | Consent says the account is ineligible | Use an account authorized for that environment; operators manage live policy privately |
 | Redirect or PKCE error | Remove stale registration/auth state and reconnect with a current OAuth-capable client |
 | `authorization_inactive` or upstream `401` | Reconnect to create a new delegated grant |

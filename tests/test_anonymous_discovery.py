@@ -1,0 +1,264 @@
+"""MCP directories list the catalog without an account; nothing else opens.
+
+A tool call without a token must keep the exact 401 challenge OAuth clients
+start from, and a request that carries any credential must be judged by the
+bearer check as before.
+"""
+
+import base64
+from datetime import timedelta
+from uuid import uuid4
+
+import httpx
+import pytest
+import respx
+from mcp_types import (
+    CLIENT_CAPABILITIES_META_KEY,
+    CLIENT_INFO_META_KEY,
+    LATEST_PROTOCOL_VERSION,
+    PROTOCOL_VERSION_META_KEY,
+)
+
+from meo_mcp.config import Settings
+from meo_mcp.database import AccessTokenRecord, Base, Grant, make_session_factory
+from meo_mcp.main import create_app
+from meo_mcp.oauth import ALLOWED_SCOPES
+from meo_mcp.security import TokenCipher, digest, now
+
+KEY = base64.urlsafe_b64encode(b"x" * 32).rstrip(b"=").decode()
+LEGACY = {"Accept": "application/json, text/event-stream"}
+MODERN_META = {
+    PROTOCOL_VERSION_META_KEY: LATEST_PROTOCOL_VERSION,
+    CLIENT_CAPABILITIES_META_KEY: {},
+    CLIENT_INFO_META_KEY: {"name": "directory-crawler", "version": "1.0"},
+}
+
+
+def settings_for(tmp_path, **overrides) -> Settings:
+    return Settings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'anonymous.db'}",
+        token_encryption_key=KEY,
+        meo_connector_hmac_secret="hmac",
+        meo_connector_api_key="key",
+        **overrides,
+    )
+
+
+async def seed_token(settings: Settings, access_token: str) -> None:
+    engine, sessions = make_session_factory(settings.database_url)
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    grant = Grant(
+        id=uuid4(),
+        client_id="client-id",
+        subject="42",
+        scopes=ALLOWED_SCOPES,
+        delegated_token_ciphertext=TokenCipher(KEY).encrypt("1|delegated-pat"),
+        expires_at=now() + timedelta(days=1),
+    )
+    async with sessions() as session:
+        session.add(grant)
+        await session.flush()
+        session.add(
+            AccessTokenRecord(
+                token_hash=digest(access_token),
+                grant_id=grant.id,
+                client_id=grant.client_id,
+                scopes=grant.scopes,
+                subject=grant.subject,
+                resource=settings.resource,
+                expires_at=now() + timedelta(hours=1),
+            )
+        )
+        await session.commit()
+    await engine.dispose()
+
+
+def rpc(method: str, request_id: int | None = 1, params: dict | None = None) -> dict:
+    message = {"jsonrpc": "2.0", "method": method}
+    if request_id is not None:
+        message["id"] = request_id
+    if params is not None:
+        message["params"] = params
+    return message
+
+
+def modern(method: str) -> dict[str, str]:
+    return {**LEGACY, "Mcp-Protocol-Version": LATEST_PROTOCOL_VERSION, "Mcp-Method": method}
+
+
+def assert_oauth_challenge(response: httpx.Response) -> None:
+    assert response.status_code == 401
+    challenge = response.headers["www-authenticate"]
+    assert challenge.startswith("Bearer ")
+    assert (
+        'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+        in (challenge)
+    )
+    assert f'scope="{" ".join(ALLOWED_SCOPES)}"' in challenge
+
+
+@pytest.mark.asyncio
+async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp_path) -> None:
+    settings = settings_for(tmp_path)
+    await seed_token(settings, "full-grant-token")
+    app = create_app(settings)
+    initialize = rpc(
+        "initialize",
+        params={
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "directory-crawler", "version": "1.0"},
+        },
+    )
+    versioned = {**LEGACY, "Mcp-Protocol-Version": "2025-06-18"}
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        initialized = await client.post("/mcp", headers=LEGACY, json=initialize)
+        notified = await client.post(
+            "/mcp", headers=versioned, json=rpc("notifications/initialized", None)
+        )
+        pinged = await client.post("/mcp", headers=versioned, json=rpc("ping", 2))
+        anonymous = await client.post("/mcp", headers=versioned, json=rpc("tools/list", 3))
+        prompts = await client.post("/mcp", headers=versioned, json=rpc("prompts/list", 4))
+        resources = await client.post("/mcp", headers=versioned, json=rpc("resources/list", 5))
+        authenticated = await client.post(
+            "/mcp",
+            headers={**versioned, "Authorization": "Bearer full-grant-token"},
+            json=rpc("tools/list", 3),
+        )
+
+    assert initialized.status_code == 200
+    assert initialized.json()["result"]["serverInfo"]["name"] == "Meo Mai Moi"
+    assert notified.status_code == 202
+    assert pinged.json()["result"] == {}
+    assert prompts.json()["result"]["prompts"] == []
+    assert resources.json()["result"]["resources"] == []
+    assert anonymous.status_code == 200
+    tools = anonymous.json()["result"]["tools"]
+    assert {tool["name"] for tool in tools} >= {"list_pets", "delete_pet"}
+    assert all("inputSchema" in tool and "annotations" in tool for tool in tools)
+    # No per-scope filtering exists to preserve: every caller sees one catalog.
+    assert anonymous.json() == authenticated.json()
+
+
+@pytest.mark.asyncio
+async def test_anonymous_modern_client_discovers_without_a_handshake(tmp_path) -> None:
+    settings = settings_for(tmp_path)
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        discovered = await client.post(
+            "/mcp",
+            headers=modern("server/discover"),
+            json=rpc("server/discover", params={"_meta": MODERN_META}),
+        )
+        listed = await client.post(
+            "/mcp",
+            headers=modern("tools/list"),
+            json=rpc("tools/list", 2, {"_meta": MODERN_META}),
+        )
+
+    assert discovered.status_code == 200
+    assert discovered.json()["result"]["supportedVersions"] == [LATEST_PROTOCOL_VERSION]
+    assert listed.status_code == 200
+    assert listed.json()["result"]["tools"][0]["name"] == "list_pets"
+
+
+@pytest.mark.asyncio
+async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_meo(
+    tmp_path,
+) -> None:
+    settings = settings_for(tmp_path)
+    app = create_app(settings)
+    call = {"name": "list_pets", "arguments": {}}
+    with respx.mock(assert_all_called=False) as upstream:
+        meo = upstream.route(host="app.example.com").mock(return_value=httpx.Response(200))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+            ) as client,
+        ):
+            legacy = await client.post(
+                "/mcp",
+                headers={**LEGACY, "Mcp-Protocol-Version": "2025-06-18"},
+                json=rpc("tools/call", params=call),
+            )
+            modern_call = await client.post(
+                "/mcp",
+                headers={**modern("tools/call"), "Mcp-Name": "list_pets"},
+                json=rpc("tools/call", params={**call, "_meta": MODERN_META}),
+            )
+            # The body decides, not a header naming a discovery method.
+            disguised = await client.post(
+                "/mcp", headers=modern("tools/list"), json=rpc("tools/call", params=call)
+            )
+            batch = await client.post("/mcp", headers=LEGACY, json=[rpc("tools/list")])
+            stream = await client.get("/mcp", headers={"Accept": "text/event-stream"})
+            subscribe = await client.post(
+                "/mcp", headers=modern("subscriptions/listen"), json=rpc("subscriptions/listen")
+            )
+
+    for response in (legacy, modern_call, disguised, batch, stream, subscribe):
+        assert_oauth_challenge(response)
+    assert not meo.called
+
+
+@pytest.mark.asyncio
+async def test_any_credential_is_judged_by_the_bearer_check(tmp_path) -> None:
+    """An expired or foreign token must still 401 so the client refreshes."""
+    settings = settings_for(tmp_path)
+    await seed_token(settings, "some-other-token")
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        invalid = await client.post(
+            "/mcp",
+            headers={**LEGACY, "Authorization": "Bearer not-a-token"},
+            json=rpc("tools/list"),
+        )
+        empty = await client.post(
+            "/mcp", headers={**LEGACY, "Authorization": ""}, json=rpc("tools/list")
+        )
+
+    assert_oauth_challenge(invalid)
+    assert_oauth_challenge(empty)
+
+
+@pytest.mark.asyncio
+async def test_disabled_anonymous_discovery_restores_the_401_on_initialize(tmp_path) -> None:
+    settings = settings_for(tmp_path, anonymous_discovery_enabled=False)
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        response = await client.post(
+            "/mcp",
+            headers=LEGACY,
+            json=rpc(
+                "initialize",
+                params={
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "oauth-client", "version": "1.0"},
+                },
+            ),
+        )
+
+    assert_oauth_challenge(response)

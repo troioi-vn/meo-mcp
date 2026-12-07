@@ -71,6 +71,50 @@ with `PUBLIC_BASE_URL`. TLS termination, rate limits, firewall policy, backup,
 and runtime monitoring are deployment controls rather than application
 substitutes.
 
+## Anonymous discovery
+
+MCP directories (the official registry's consumers, Glama, Smithery, PulseMCP,
+MCP Inspector) introspect a server as a client with no account. To let them
+list and score the tools, a `POST /mcp` with **no `Authorization` header** may
+call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
+`tools/list`, `prompts/list`, `resources/list`, and `resources/templates/list`.
+
+- **Nothing new is exposed.** The tool catalog is the one in [tools.md](tools.md)
+  and is identical for every caller; prompts and resources are empty. These
+  methods never reach a tool handler, a grant, or Meo.
+- **Everything else still gets the OAuth challenge.** `tools/call`, the `GET`
+  stream, `subscriptions/listen`, batches, and anything unlisted return `401`
+  with `resource_metadata` and the full `scope` list, as before.
+- **The JSON-RPC body decides**, not the `Mcp-Method` header; a mismatch is
+  refused by the SDK anyway.
+- **Any credential opts out.** A request carrying an `Authorization` header,
+  even an invalid or expired token, goes through the bearer check, so clients
+  refresh instead of carrying on half-authenticated.
+- **Defense in depth.** No auth context is bound on the anonymous path, so a
+  tool handler reached through it would still refuse with `scope_required`.
+- Each anonymous request is logged as `anonymous_discovery` with its method.
+
+The MCP specification neither permits nor forbids per-method anonymous access;
+it only says authorization is optional and that clients start OAuth from a
+`401`. The cost is in clients that decide "needs sign-in" at connect time.
+Measured locally against the gateway:
+
+| Client | Strict `/mcp` | With anonymous discovery |
+|---|---|---|
+| Claude Code 2.1 | `claude mcp list`: Needs authentication | Connected; 191 tools; first call fails with "run /mcp to re-authenticate" |
+| Codex CLI 0.174 | `codex mcp list`: Not logged in | Not logged in (decided from OAuth metadata, unchanged); first call fails with `Authentication required` |
+| Cursor agent | `requires_authentication` | `ready`; the `GET` stream's `401` still makes it fetch OAuth metadata and register |
+
+No client is locked out: the first `tools/call` returns the same challenge and
+each client then asks for sign-in. Sign-in moves from connect time to first
+use. Third-party reports describe custom-connector UIs that never offer OAuth
+once `initialize` succeeds. If such a client matters, set
+`ANONYMOUS_DISCOVERY_ENABLED=false` to restore a `401` on every unauthenticated
+request; directories then lose the catalog.
+
+The anonymous `tools/list` is about 120 KiB of JSON. It carries the one-hour
+cache hint, but nginx applies no rate limit to it yet.
+
 ## OAuth controls
 
 - Dynamic registration supports public clients only.

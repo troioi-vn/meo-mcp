@@ -30,7 +30,10 @@ Given an MCP resource of `{PUBLIC_BASE_URL}/mcp`, clients discover OAuth from:
 
 An unauthenticated MCP request returns `401` with a `WWW-Authenticate` header
 whose `resource_metadata` parameter points to the path-scoped protected-resource
-document.
+document. The exception is anonymous discovery: with no `Authorization` header,
+the handshake and the catalog lists answer `200` (see
+[security.md](security.md#anonymous-discovery)), and the first `tools/call`
+carries the challenge instead.
 
 The challenge advertises the full `scopes_supported` catalog so clients that
 mirror the `WWW-Authenticate` `scope` parameter into `/authorize` (notably

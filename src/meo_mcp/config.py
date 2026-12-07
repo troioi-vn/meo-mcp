@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Headless agents: client_credentials against Meo agent clients.
     agent_clients_enabled: bool = False
+    # Directories list the catalog without an account. Off restores a 401 on
+    # every unauthenticated /mcp request; see docs/security.md.
+    anonymous_discovery_enabled: bool = True
 
     @property
     def issuer(self) -> str:
