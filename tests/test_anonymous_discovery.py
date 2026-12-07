@@ -224,6 +224,11 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
                 headers=LEGACY,
                 json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": []},
             )
+            nan_param = await client.post(
+                "/mcp",
+                headers={**LEGACY, "Content-Type": "application/json"},
+                content=b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"x":NaN}}',
+            )
             too_deep = await client.post(
                 "/mcp",
                 headers={**LEGACY, "Content-Type": "application/json"},
@@ -250,6 +255,7 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
         no_id,
         bool_id,
         list_params,
+        nan_param,
         too_deep,
         not_json,
         stream,

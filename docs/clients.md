@@ -285,7 +285,7 @@ Sanctum tokens are deleted at once, so the next tool call fails.
 | Symptom | Meaning / next action |
 |---------|-----------------------|
 | Initial `401 invalid_token` | Normal discovery trigger; start the client's OAuth action |
-| Server shows connected and lists tools, but every call fails with `Authentication required` or "sign in" | The client discovered the catalog anonymously and has not run OAuth yet. Start its OAuth action: `/mcp` in Claude Code, `codex mcp login meo-mai-moi`, `agent mcp login meo-mai-moi` in Cursor |
+| Server shows connected and lists tools, but every call fails with `Authentication required` or "sign in" | The client has the catalog but no usable credential: it discovered anonymously and never ran OAuth, or its token expired or was rejected. Let it refresh, or start its OAuth action: `/mcp` in Claude Code, `codex mcp login meo-mai-moi`, `agent mcp login meo-mai-moi` in Cursor |
 | Consent says the account is ineligible | Use an account authorized for that environment; operators manage live policy privately |
 | Redirect or PKCE error | Remove stale registration/auth state and reconnect with a current OAuth-capable client |
 | `authorization_inactive` or upstream `401` | Reconnect to create a new delegated grant |

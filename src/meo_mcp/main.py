@@ -181,6 +181,11 @@ ANONYMOUS_DISCOVERY_METHODS = frozenset(
 )
 
 
+def _reject_constant(name: str) -> None:
+    # json.loads accepts NaN and Infinity, which JSON does not.
+    raise ValueError(f"not JSON: {name}")
+
+
 def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
     """The discovery method this request asks for, if it may skip the bearer check.
 
@@ -192,7 +197,7 @@ def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
     if request.method != "POST" or "authorization" in request.headers:
         return None
     try:
-        message = json.loads(body)
+        message = json.loads(body, parse_constant=_reject_constant)
     # Deep nesting raises RecursionError; either way the bearer check answers.
     except (ValueError, RecursionError):
         return None
