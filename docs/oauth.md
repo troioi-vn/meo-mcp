@@ -31,11 +31,12 @@ Given an MCP resource of `{PUBLIC_BASE_URL}/mcp`, clients discover OAuth from:
 An unauthenticated MCP request returns `401` with a `WWW-Authenticate` header
 whose `resource_metadata` parameter points to the path-scoped protected-resource
 document. The exception is anonymous discovery, on by default: with no
-`Authorization` header, a well-formed handshake or catalog request reaches the
-SDK, which answers `200` (`202` for `notifications/initialized`), and the first
-`tools/call` carries the challenge instead. A `200` can still carry a JSON-RPC
-error, such as `-32602` for an `initialize` without `clientInfo`; check the
-body for `error` before treating discovery as successful. A request that fails the encoding or JSON-RPC
+`Authorization` header, a well-formed `server/discover`, `ping`, or catalog
+request reaches the SDK, which answers `200` (`202` for
+`notifications/initialized`). `initialize` always gets the challenge, because
+that refusal is what makes a pre-2026 client start OAuth. A `200` can still
+carry a JSON-RPC error, such as `-32602` for a `server/discover` without its
+`_meta`; check the body for `error` before treating discovery as successful. A request that fails the encoding or JSON-RPC
 envelope checks in [security.md](security.md#anonymous-discovery), such as a
 `tools/list` without an `id`, still gets the `401` challenge. With `ANONYMOUS_DISCOVERY_ENABLED=false`, those
 requests get the `401` challenge too.

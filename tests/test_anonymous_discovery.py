@@ -1,8 +1,8 @@
 """MCP directories list the catalog without an account; nothing else opens.
 
-A tool call without a token must keep the exact 401 challenge OAuth clients
-start from, and a request that carries any credential must be judged by the
-bearer check as before.
+`initialize` and tool calls without a token must keep the exact 401 challenge
+OAuth clients start from, and a request that carries any credential must be
+judged by the bearer check as before.
 """
 
 import base64
@@ -98,19 +98,39 @@ def assert_oauth_challenge(response: httpx.Response) -> None:
     assert f'scope="{" ".join(ALLOWED_SCOPES)}"' in challenge
 
 
+INITIALIZE = rpc(
+    "initialize",
+    params={
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "oauth-client", "version": "1.0"},
+    },
+)
+
+
+@pytest.mark.asyncio
+async def test_anonymous_initialize_gets_the_oauth_challenge(tmp_path) -> None:
+    """Clients start OAuth only when their first request is refused."""
+    settings = settings_for(tmp_path)
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        valid = await client.post("/mcp", headers=LEGACY, json=INITIALIZE)
+        no_params = await client.post("/mcp", headers=LEGACY, json=rpc("initialize"))
+
+    assert_oauth_challenge(valid)
+    assert_oauth_challenge(no_params)
+
+
 @pytest.mark.asyncio
 async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp_path) -> None:
     settings = settings_for(tmp_path)
     await seed_token(settings, "full-grant-token")
     app = create_app(settings)
-    initialize = rpc(
-        "initialize",
-        params={
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "directory-crawler", "version": "1.0"},
-        },
-    )
     versioned = {**LEGACY, "Mcp-Protocol-Version": "2025-06-18"}
     async with (
         app.router.lifespan_context(app),
@@ -118,7 +138,11 @@ async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp
             transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
         ) as client,
     ):
-        initialized = await client.post("/mcp", headers=LEGACY, json=initialize)
+        initialized = await client.post(
+            "/mcp",
+            headers={**LEGACY, "Authorization": "Bearer full-grant-token"},
+            json=INITIALIZE,
+        )
         notified = await client.post(
             "/mcp", headers=versioned, json=rpc("notifications/initialized", None)
         )
@@ -126,6 +150,9 @@ async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp
         anonymous = await client.post("/mcp", headers=versioned, json=rpc("tools/list", 3))
         prompts = await client.post("/mcp", headers=versioned, json=rpc("prompts/list", 4))
         resources = await client.post("/mcp", headers=versioned, json=rpc("resources/list", 5))
+        templates = await client.post(
+            "/mcp", headers=versioned, json=rpc("resources/templates/list", 6)
+        )
         authenticated = await client.post(
             "/mcp",
             headers={**versioned, "Authorization": "Bearer full-grant-token"},
@@ -138,6 +165,7 @@ async def test_anonymous_legacy_client_gets_the_same_catalog_as_a_full_grant(tmp
     assert pinged.json()["result"] == {}
     assert prompts.json()["result"]["prompts"] == []
     assert resources.json()["result"]["resources"] == []
+    assert templates.json()["result"]["resourceTemplates"] == []
     assert anonymous.status_code == 200
     tools = anonymous.json()["result"]["tools"]
     assert {tool["name"] for tool in tools} >= {"list_pets", "delete_pet"}
@@ -297,7 +325,7 @@ async def test_any_credential_is_judged_by_the_bearer_check(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_disabled_anonymous_discovery_restores_the_401_on_initialize(tmp_path) -> None:
+async def test_disabled_anonymous_discovery_refuses_every_discovery_method(tmp_path) -> None:
     settings = settings_for(tmp_path, anonymous_discovery_enabled=False)
     app = create_app(settings)
     async with (
@@ -306,24 +334,23 @@ async def test_disabled_anonymous_discovery_restores_the_401_on_initialize(tmp_p
             transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
         ) as client,
     ):
-        response = await client.post(
+        listed = await client.post("/mcp", headers=LEGACY, json=rpc("tools/list"))
+        pinged = await client.post("/mcp", headers=LEGACY, json=rpc("ping"))
+        discovered = await client.post(
             "/mcp",
-            headers=LEGACY,
-            json=rpc(
-                "initialize",
-                params={
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "oauth-client", "version": "1.0"},
-                },
-            ),
+            headers=modern("server/discover"),
+            json=rpc("server/discover", params={"_meta": MODERN_META}),
+        )
+        notified = await client.post(
+            "/mcp", headers=LEGACY, json=rpc("notifications/initialized", None)
         )
 
-    assert_oauth_challenge(response)
+    for response in (listed, pinged, discovered, notified):
+        assert_oauth_challenge(response)
 
 
 @pytest.mark.asyncio
-async def test_invalid_initialize_params_get_a_protocol_error_without_data(tmp_path) -> None:
+async def test_invalid_discovery_params_get_a_protocol_error_without_data(tmp_path) -> None:
     """A well-formed envelope reaches the SDK, which validates the params itself."""
     settings = settings_for(tmp_path)
     app = create_app(settings)
@@ -333,10 +360,14 @@ async def test_invalid_initialize_params_get_a_protocol_error_without_data(tmp_p
             transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
         ) as client,
     ):
-        missing = await client.post("/mcp", headers=LEGACY, json=rpc("initialize"))
-        empty = await client.post("/mcp", headers=LEGACY, json=rpc("initialize", params={}))
+        missing = await client.post(
+            "/mcp", headers=modern("server/discover"), json=rpc("server/discover")
+        )
+        bad_cursor = await client.post(
+            "/mcp", headers=LEGACY, json=rpc("tools/list", params={"cursor": 5})
+        )
 
-    for response in (missing, empty):
+    for response in (missing, bad_cursor):
         body = response.json()
         assert "result" not in body
         assert body["error"]["code"] == -32602

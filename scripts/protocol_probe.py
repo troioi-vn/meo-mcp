@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Exercise the 2026-07-28 stateless path against a running gateway.
 
-No MCP client speaks this revision yet: every client observed so far negotiates
-2025-06-18 and the legacy `initialize` handshake. So nothing in normal traffic
-touches the modern path, and a regression there would go unnoticed until the
-first client ships support. This script is the substitute for that traffic.
+Claude Code 2.1.337 speaks this revision, but only after OAuth in an
+interactive session, and Cursor still uses the legacy `initialize` handshake.
+A regression on the modern path can go unnoticed in a smoke test, so this
+script drives it directly.
 
 It completes a real OAuth grant with an HTTP client alone, then makes
 authenticated calls with no handshake. Intended for a local or development
