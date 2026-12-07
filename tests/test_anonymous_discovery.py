@@ -314,3 +314,23 @@ async def test_disabled_anonymous_discovery_restores_the_401_on_initialize(tmp_p
         )
 
     assert_oauth_challenge(response)
+
+
+@pytest.mark.asyncio
+async def test_invalid_initialize_params_get_a_protocol_error_without_data(tmp_path) -> None:
+    """A well-formed envelope reaches the SDK, which validates the params itself."""
+    settings = settings_for(tmp_path)
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+        ) as client,
+    ):
+        missing = await client.post("/mcp", headers=LEGACY, json=rpc("initialize"))
+        empty = await client.post("/mcp", headers=LEGACY, json=rpc("initialize", params={}))
+
+    for response in (missing, empty):
+        body = response.json()
+        assert "result" not in body
+        assert body["error"]["code"] == -32602

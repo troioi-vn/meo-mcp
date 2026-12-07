@@ -83,9 +83,12 @@ call `initialize`, `notifications/initialized`, `server/discover`, `ping`,
   and is identical for every caller; prompts and resources are empty. These
   methods never reach a tool handler, a grant, or Meo.
 - **Everything else still gets the OAuth challenge.** `tools/call`, the `GET`
-  stream, `subscriptions/listen`, batches, malformed JSON, a non-string
-  `method`, and anything unlisted return `401` with `resource_metadata` and the
-  full `scope` list, as before.
+  stream, `subscriptions/listen`, batches, malformed JSON, an invalid JSON-RPC
+  envelope (version, `id`, `method`, or non-object `params`), and anything
+  unlisted return `401` with `resource_metadata` and the full `scope` list, as
+  before. A well-formed envelope for a discovery method with invalid
+  method-specific params, such as `initialize` without `clientInfo`, reaches the
+  SDK, which rejects it with JSON-RPC `-32602` and no data.
 - **The JSON-RPC body decides**, not the `Mcp-Method` header; a mismatch is
   refused by the SDK anyway.
 - **Any credential opts out.** A request carrying an `Authorization` header,

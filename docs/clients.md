@@ -12,10 +12,13 @@ Do not configure a bearer token manually. Point the client at
 `<MCP_BASE_URL>/mcp`; OAuth discovery supplies the authorization server and the
 currently advertised narrow read and write scopes.
 
-The gateway lists its tools without an account, for MCP directories. Seeing
-the tools therefore does not mean the client is signed in: some clients show
-the server as connected until the first tool call returns `401`. Authenticate
-explicitly when the client offers it.
+By default the gateway lists its tools without an account, for MCP
+directories. Seeing the tools therefore does not mean the client is signed in:
+some clients show the server as connected until the first tool call returns
+`401`. Authenticate explicitly when the client offers it. If a client never
+offers sign-in, ask the gateway operator for
+[strict mode](security.md#anonymous-discovery), which restores the `401` on
+every unauthenticated request.
 
 An agent that runs without a browser uses an agent client instead; see
 [Headless agents](#headless-agents-client-credentials).
