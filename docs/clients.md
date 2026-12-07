@@ -206,7 +206,9 @@ can pass before OAuth has run. `openclaw mcp reload` refreshes CLI/runtime
 configuration but does not retrofit native MCP tools into an already-created
 agent thread. Ask the user for `/new` or `/reset`, then confirm the grant with
 a native `list_pets` call (it needs `pets:read`); an `Authentication required`
-or `401` there means OAuth has not completed. An empty or unrelated
+or `401` there means the client has no usable credential: either OAuth has not
+completed, or the token expired or was rejected and the client must refresh or
+sign in again. An empty or unrelated
 `tool_search` result is not proof that the Meo server lacks tools. If a later
 call reports `insufficient_scope`, add only the missing domain's read/write
 pair and repeat OAuth. Expired-code cases need a new login. Missing tools after
@@ -290,7 +292,7 @@ Sanctum tokens are deleted at once, so the next tool call fails.
 | `upstream_rate_limited` / retryable `5xx` | Back off and retry later |
 | Tools do not refresh after a release | Restart/reload the client and run tool discovery again; a `2026-07-28` client may hold the catalog for up to an hour |
 | `-32020` header mismatch | A proxy in front of the client stripped or rewrote `Mcp-Protocol-Version`, `Mcp-Method`, or `Mcp-Name`. Under `2026-07-28` these must reach the gateway unmodified |
-| OpenClaw probe OK but tools missing in chat | If OAuth completed, start a new session with `/new` or `/reset` and do not reauthorize. A probe alone does not prove sign-in; if `list_pets` returns `401` or `Authentication required`, run OAuth |
+| OpenClaw probe OK but tools missing in chat | If OAuth completed, start a new session with `/new` or `/reset` and do not reauthorize. A probe alone does not prove sign-in; if `list_pets` returns `401` or `Authentication required`, the credential is missing or unusable: sign in, or let the client refresh |
 | OpenClaw expired authorization code | Start a new `mcp login`; never reuse the old code |
 
 Never paste access tokens, refresh tokens, authorization URLs, callback query

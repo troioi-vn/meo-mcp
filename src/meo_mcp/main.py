@@ -196,13 +196,22 @@ def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
     # Deep nesting raises RecursionError; either way the bearer check answers.
     except (ValueError, RecursionError):
         return None
-    if not isinstance(message, dict):
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         return None
     method = message.get("method")
     # An object or array here is unhashable; it must reach the 401, not a 500.
-    if not isinstance(method, str):
+    if not isinstance(method, str) or method not in ANONYMOUS_DISCOVERY_METHODS:
         return None
-    return method if method in ANONYMOUS_DISCOVERY_METHODS else None
+    if not isinstance(message.get("params", {}), dict):
+        return None
+    # A well-formed envelope only: requests carry a string or integer id,
+    # the one notification carries none. Anything else gets the challenge.
+    request_id = message.get("id")
+    if method.startswith("notifications/"):
+        return method if "id" not in message else None
+    if isinstance(request_id, bool) or not isinstance(request_id, (str, int)):
+        return None
+    return method
 
 
 class GuardMiddleware(BaseHTTPMiddleware):

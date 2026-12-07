@@ -210,6 +210,20 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
             array_method = await client.post(
                 "/mcp", headers=LEGACY, json={"jsonrpc": "2.0", "id": 1, "method": []}
             )
+            wrong_version = await client.post(
+                "/mcp", headers=LEGACY, json={"jsonrpc": "1.0", "id": 1, "method": "tools/list"}
+            )
+            no_id = await client.post(
+                "/mcp", headers=LEGACY, json={"jsonrpc": "2.0", "method": "tools/list"}
+            )
+            bool_id = await client.post(
+                "/mcp", headers=LEGACY, json={"jsonrpc": "2.0", "id": True, "method": "tools/list"}
+            )
+            list_params = await client.post(
+                "/mcp",
+                headers=LEGACY,
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": []},
+            )
             too_deep = await client.post(
                 "/mcp",
                 headers={**LEGACY, "Content-Type": "application/json"},
@@ -232,6 +246,10 @@ async def test_anonymous_tool_call_keeps_the_oauth_challenge_and_never_reaches_m
         batch,
         object_method,
         array_method,
+        wrong_version,
+        no_id,
+        bool_id,
+        list_params,
         too_deep,
         not_json,
         stream,
