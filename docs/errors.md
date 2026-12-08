@@ -44,7 +44,8 @@ Representative codes include `invalid_request`, `invalid_redirect_uri`,
 
 An MCP request without a usable bearer token receives `401` with an
 `invalid_token` response and a `WWW-Authenticate` header pointing to protected
-resource metadata. A well-formed anonymous discovery request is the exception
+resource metadata, `initialize` and `server/discover` included. A well-formed anonymous discovery
+request is the exception
 when no `Authorization` header is sent and `ANONYMOUS_DISCOVERY_ENABLED` is on
 (the default); see [security.md](security.md#anonymous-discovery) for the
 encoding and envelope rules. A discovery request that breaks them, and any

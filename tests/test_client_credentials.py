@@ -216,10 +216,11 @@ async def test_metadata_and_capabilities_advertise_the_extension(tmp_path) -> No
     assert "client_secret_basic" in metadata["token_endpoint_auth_methods_supported"]
     assert metadata["registration_endpoint"].endswith("/register")
     assert metadata["code_challenge_methods_supported"] == ["S256"]
-    # An anonymous handshake is how a headless agent learns the extension exists.
-    assert discovered.status_code == 200
-    capabilities = discovered.json()["result"]["capabilities"]
-    assert CLIENT_CREDENTIALS_EXTENSION in capabilities["extensions"]
+    # A headless agent learns the grant from the metadata above; the handshake
+    # itself needs a token, so the agent sees the extension once it has one
+    # (test_agent_token_reaches_tools).
+    assert discovered.status_code == 401
+    assert "resource_metadata=" in discovered.headers["www-authenticate"]
     await engine.dispose()
 
 

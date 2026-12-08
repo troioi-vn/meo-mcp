@@ -72,9 +72,9 @@ non-zero on any failure.
 uv run python scripts/protocol_probe.py --email <seeded account> --password <password>
 ```
 
-Run it after any transport change. Every client observed so far negotiates
-2025-06-18 and the legacy handshake, so ordinary traffic never touches the
-modern path and would not reveal a regression in it.
+Run it after any transport change. Claude Code 2.1.337 opens with
+`server/discover` on `2026-07-28`; Cursor still opens with the legacy
+`initialize`, so test both paths.
 
 The flow it automates, for when something breaks inside it: register
 via `/register`, call `/authorize` with S256 PKCE, follow the redirect to Meo's
