@@ -24,12 +24,19 @@ Meo Mai Moi API ── authoritative user data and permission checks
 ## Runtime request flow
 
 1. A client connects to `{PUBLIC_BASE_URL}/mcp` using Streamable HTTP.
-2. Without a valid gateway token, the resource returns `401` and points the
-   client to protected-resource metadata.
+2. With `ANONYMOUS_DISCOVERY_ENABLED` on (the default), a request with no
+   `Authorization` header may read the catalog: the tool, prompt, and resource
+   lists, `ping`, and `notifications/initialized` answer anonymously, so
+   directories can list tools. [security.md](security.md#anonymous-discovery)
+   has the full list. Every other request without a valid gateway token,
+   including the `initialize` and `server/discover` handshakes and
+   `tools/call`, returns `401` and points the client to protected-resource
+   metadata.
 3. The client completes OAuth. Browser consent happens in Meo, while this
    service issues and persists the MCP-facing grant and opaque tokens.
-4. An authenticated `tools/list` exposes the gateway's registered end-user
-   tools. Each call still enforces its required scope.
+4. `tools/list` returns the same catalog to every caller it answers: any
+   authenticated client, and anonymous callers while discovery is enabled.
+   Each call still enforces its required scope.
 5. For `tools/call`, the gateway validates the MCP access token and scope,
    loads its grant, and decrypts the delegated Sanctum token in memory.
 6. The semantic implementation calls a user-facing Meo API endpoint. Meo

@@ -22,6 +22,7 @@ from mcp.server.auth.routes import build_metadata
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.caching import CacheHint
 from mcp.server.extension import Extension
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     BlobResourceContents,
@@ -158,6 +159,69 @@ def mcp_protocol_fields(request: Request) -> dict[str, str | None]:
         "mcp_protocol_version": request.headers.get("mcp-protocol-version"),
         "mcp_method": request.headers.get("mcp-method"),
     }
+
+
+# What a caller with no Authorization header may ask without an account:
+# liveness and the catalogs. The tool catalog is already public in
+# docs/tools.md; prompts and resources are advertised but empty. None of these
+# reach a tool handler, a grant, or Meo. Everything else keeps the 401
+# challenge that starts OAuth.
+#
+# The handshakes are deliberately absent: legacy `initialize` and 2026-07-28
+# `server/discover` are what a client uses to decide it is connected, and it
+# opens the browser for OAuth only when that first request is refused.
+# `notifications/initialized` stays: it is a no-op 202 in stateless mode, and
+# refusing it would only surprise a client that handshook before sending its
+# token. See docs/security.md for the measurements.
+ANONYMOUS_DISCOVERY_METHODS = frozenset(
+    {
+        "notifications/initialized",
+        "ping",
+        "tools/list",
+        "prompts/list",
+        "resources/list",
+        "resources/templates/list",
+    }
+)
+
+
+def _reject_constant(name: str) -> None:
+    # json.loads accepts NaN and Infinity, which JSON does not.
+    raise ValueError(f"not JSON: {name}")
+
+
+def anonymous_discovery_method(request: Request, body: bytes) -> str | None:
+    """The discovery method this request asks for, if it may skip the bearer check.
+
+    Only a POST with no Authorization header at all qualifies. A request that
+    sends any credential, valid or not, is judged by the SDK's bearer check
+    exactly as before, so an expired token still gets its 401 and the client
+    refreshes instead of carrying on half-authenticated. Batches never qualify.
+    """
+    if request.method != "POST" or "authorization" in request.headers:
+        return None
+    try:
+        # Decode first: json.loads would also accept UTF-16 and UTF-32 bytes.
+        message = json.loads(body.decode("utf-8"), parse_constant=_reject_constant)
+    # Deep nesting raises RecursionError; either way the bearer check answers.
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+        return None
+    method = message.get("method")
+    # An object or array here is unhashable; it must reach the 401, not a 500.
+    if not isinstance(method, str) or method not in ANONYMOUS_DISCOVERY_METHODS:
+        return None
+    if not isinstance(message.get("params", {}), dict):
+        return None
+    # A well-formed envelope only: requests carry a string or integer id,
+    # the one notification carries none. Anything else gets the challenge.
+    request_id = message.get("id")
+    if method.startswith("notifications/"):
+        return method if "id" not in message else None
+    if isinstance(request_id, bool) or not isinstance(request_id, (str, int)):
+        return None
+    return method
 
 
 class GuardMiddleware(BaseHTTPMiddleware):
@@ -2962,6 +3026,41 @@ def create_app(settings: Settings | None = None) -> Starlette:
         ),
     )
 
+    # The SDK wraps its transport in RequireAuthMiddleware. Anonymous discovery
+    # goes to the same transport without that wrapper; no auth context is bound,
+    # so even a tool handler reached this way could not get a delegated token.
+    unauthenticated_transport = StreamableHTTPASGIApp(server.session_manager)
+
+    class McpEndpoint:
+        """/mcp: anonymous discovery to the bare transport, the rest to the SDK."""
+
+        async def __call__(self, scope, receive, send) -> None:
+            request = Request(scope, receive)
+            body = await request.body() if request.method == "POST" else b""
+            method = (
+                anonymous_discovery_method(request, body)
+                if settings.anonymous_discovery_enabled
+                else None
+            )
+            sent = False
+
+            async def replay():
+                nonlocal sent
+                if sent:
+                    return await receive()
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            if method is None:
+                await mcp_app(scope, replay if request.method == "POST" else receive, send)
+                return
+            logger.info(
+                "anonymous_discovery",
+                request_id=request_id_context.get(),
+                mcp_method=method,
+            )
+            await unauthenticated_transport(scope, replay, send)
+
     metadata = build_metadata(
         AnyHttpUrl(settings.issuer),
         None,
@@ -3116,6 +3215,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
             ),
             Route("/token", TokenEndpoint(), methods=["POST"]),
             Route("/uploads", upload, methods=["PUT"]),
+            Route("/mcp", McpEndpoint()),
             Mount("/", mcp_app),
         ],
         lifespan=lifespan,

@@ -30,7 +30,11 @@ git diff --check
 
 After the bump PR merges, confirm Woodpecker passed and deployed the exact
 `origin/dev` SHA. Check public and loopback `/health`, OAuth and protected
-resource metadata, and the unauthenticated MCP `401` challenge. When OAuth or
+resource metadata, and the `401` challenge on an unauthenticated `initialize`,
+`server/discover`, and `tools/call`.
+With `ANONYMOUS_DISCOVERY_ENABLED` on (the default), an unauthenticated
+`tools/list` returns `200` and the catalog; with it off, it returns the same
+`401` challenge. When OAuth or
 tools changed, complete a narrow real-client OAuth flow, run `tools/list`,
 and call the smallest representative tool.
 
@@ -64,7 +68,7 @@ merged release PR number.
 git fetch origin main
 MERGE=$(gh pr view "${PR}" --json mergeCommit --jq '.mergeCommit.oid')
 git show "${MERGE}:pyproject.toml"
-git tag -a "${NEW}" "${MERGE}" -m "${NEW} - <short title>" -F "${NOTES}"
+{ echo "${NEW} - <short title>"; echo; cat "${NOTES}"; } | git tag -a "${NEW}" "${MERGE}" -F -
 git push origin "refs/tags/${NEW}"
 gh release create "${NEW}" --verify-tag --latest \
   --title "${NEW} - <short title>" --notes-file "${NOTES}"
