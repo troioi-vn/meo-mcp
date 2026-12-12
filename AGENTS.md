@@ -31,7 +31,7 @@ These fail silently: no type, test, or error reports them. Other rules here are 
 
 ## Branch and deploy
 
-Open a short-lived branch and PR into `dev`. Woodpecker runs the test gate and Purrequest reviews same-repository feature PRs. Leave merges to the maintainer. Release an accepted `dev` deployment through a PR into `main`. See `docs/git-workflow.md` and `docs/release.md`. Keep Alembic migrations additive.
+Open a short-lived branch and PR into `dev`. Merge once CI is green and Purrequest's review is posted and settled. Release an accepted `dev` deployment through a PR into `main`. See `docs/git-workflow.md` and `docs/release.md`. Keep Alembic migrations additive.
 
 ## How to finish
 
