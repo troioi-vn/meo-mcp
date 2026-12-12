@@ -26,7 +26,8 @@ reviews same-repository PRs into `dev` once CI reports. It posts a public commen
 Fix its findings or reply on the PR so the next review can see what you decided.
 Use `@purrequest` on the PR to request a follow-up review after pushing a fix.
 
-Leave the merge to the maintainer. After the PR lands, remove the worktree and
+Merge once CI is green on the current head and the review findings are fixed or
+answered. After the PR lands, remove the worktree and
 delete the feature branch once you've checked for uncommitted work.
 
 See [the release runbook](release.md) for production promotion.
