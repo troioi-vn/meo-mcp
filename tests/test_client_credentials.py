@@ -122,7 +122,7 @@ async def test_retired_scopes_are_dropped_from_the_grant(tmp_path) -> None:
 
     assert mixed.status_code == 200, mixed.text
     assert mixed.json()["scope"] == "pets:read"
-    assert retired_only.status_code == 503
+    assert (retired_only.status_code, retired_only.json()["error"]) == (400, "invalid_scope")
     assert unknown.status_code == 503
     async with sessions() as session:
         assert (await session.scalars(select(Grant))).one().scopes == ["pets:read"]

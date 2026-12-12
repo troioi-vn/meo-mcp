@@ -274,6 +274,9 @@ repeat the exchange when it expires or a call returns `401`. SDK clients can
 use the Python SDK's `ClientCredentialsOAuthProvider` or the TypeScript SDK's
 `ClientCredentialsProvider`.
 
+If the exchange returns `invalid_scope` without a requested `scope`, the agent
+client holds only retired scopes. Create a new one with a supported scope.
+
 Claude Code has no native client-credentials support, but a `headersHelper`
 script can do the exchange and print `{"Authorization": "Bearer ..."}`. Keep it
 under Claude Code's 10-second helper timeout by caching the access token until
