@@ -69,9 +69,10 @@ ALLOWED_SCOPES = [
     "notifications:write",
     "profile:read",
     "profile:write",
-    "invitations:read",
-    "invitations:write",
 ]
+# Meo agent clients saved before account invitations were removed can still hold
+# these until Meo's migration strips them. Delete once that has shipped.
+RETIRED_SCOPES = {"invitations:read", "invitations:write"}
 # DCR clients that omit `scope` receive the full catalog. Cursor registers that
 # way, then mirrors the WWW-Authenticate challenge into /authorize; a pets:read
 # registration locked those clients to an invalid_scope error redirect.
@@ -577,7 +578,7 @@ async def exchange_client_credentials(
     try:
         payload = response.json()["data"]
         user_id = int(payload["user_id"])
-        granted = [str(scope) for scope in payload["scopes"]]
+        granted = [scope for scope in map(str, payload["scopes"]) if scope not in RETIRED_SCOPES]
         sanctum_token = str(payload["sanctum_token"])
         upstream_expiry = as_utc(datetime.fromisoformat(str(payload["expires_at"])))
     except (KeyError, IndexError, TypeError, ValueError) as exc:

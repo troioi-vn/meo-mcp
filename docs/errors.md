@@ -91,7 +91,7 @@ Current tool error codes:
 | `scope_required` | no | — | Reauthorize with the tool's required scope |
 | `authorization_inactive` | no | — | Reconnect the Meo account |
 | `validation_error` | no | — | Correct the tool input before retrying |
-| `duplicate_candidate` | no | `409` | Inspect the returned stable pet/group/ledger/weight/invitation IDs; create only for a distinct intent |
+| `duplicate_candidate` | no | `409` | Inspect the returned stable pet/group/ledger/weight IDs; create only for a distinct intent |
 | `idempotency_conflict` | no | `409` | Use the original payload or a new key for a genuinely new intent |
 | `active_placement_conflict` | no | `409` | Reuse/manage the existing active placement request or choose another request type |
 | `upstream_conflict` | no | `409` | Re-read the target; its domain state rejects this write |

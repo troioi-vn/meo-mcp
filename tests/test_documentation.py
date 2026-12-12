@@ -59,8 +59,6 @@ def test_tool_catalog_matches_the_implemented_scope_mapping() -> None:
         "notifications:write",
         "profile:read",
         "profile:write",
-        "invitations:read",
-        "invitations:write",
     ]
     assert "`list_pets`" in catalog
     assert "`pets:read`" in catalog
@@ -87,11 +85,9 @@ def test_tool_catalog_matches_the_implemented_scope_mapping() -> None:
     assert "`finance:write`" in catalog
     assert "`get_notification_inbox`" in catalog
     assert "`get_my_profile`" in catalog
-    assert "`get_account_invitation_summary`" in catalog
     assert "`mark_all_notifications_read`" in catalog
     assert "`update_my_profile_name`" in catalog
     assert "`create_owner_weight`" in catalog
-    assert "`create_account_invitation`" in catalog
     assert "| Proposed |" not in catalog
     assert "## Phase 5D final surface audit and durable exclusions" in catalog
     assert "`/api/telegram/status`" in catalog

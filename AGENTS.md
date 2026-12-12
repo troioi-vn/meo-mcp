@@ -23,7 +23,7 @@ These fail silently: no type, test, or error reports them. Other rules here are 
 
 1. **No business rules here.** A validation rule added gateway-side passes tests; Meo never enforces it.
 2. **Semantic tools, not REST mirrors.** Design for an LLM workflow; one tool may call several Meo endpoints. A 1:1 route copy works and is still wrong.
-3. **Every scope needs a matching Meo Sanctum ability.** All 26 `ALLOWED_SCOPES` are advertised; `DEFAULT_SCOPES` is the full catalog on purpose (`oauth.py:75` explains). A scope with no Meo ability passes the local check, then 403s at runtime.
+3. **Every scope needs a matching Meo Sanctum ability.** All 24 `ALLOWED_SCOPES` are advertised; `DEFAULT_SCOPES` is the full catalog on purpose (`oauth.py:75` explains). A scope with no Meo ability passes the local check, then 403s at runtime.
 4. **No secrets in logs or in Git.** Log `request_id`, endpoint, status, latency. Never PATs, MCP tokens, API keys, or HMAC secrets. Nothing scans commits for you.
 5. **End-user surface only.** Never expose Filament, admin, or internal connector endpoints as tools.
 

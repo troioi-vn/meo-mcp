@@ -62,8 +62,8 @@ intended work:
   `pets:read pets:write health:read health:write habits:read habits:write microchips:read microchips:write`.
 - **Full management**: all currently advertised scopes. Use only after an
   explicit user choice, and warn first that it permits sensitive reads and
-  writes across finances, messages, sharing, placement, groups, profile, and
-  invitations. Never select it by inference.
+  writes across finances, messages, sharing, placement, groups, and
+  profile. Never select it by inference.
 
 Scope upgrades remain additive by missing domain unless the user changes
 preset. The public [Meo Mai Moi MCP skill](https://github.com/troioi-vn/meo-mcp-skill)
