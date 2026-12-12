@@ -8,8 +8,7 @@ license = { text = "MIT" }
 dependencies = [
   "alembic>=1.14,<2",
   "asyncpg>=0.30,<1",
-  # 49+ ships no Intel macOS wheel; keep a fresh uv sync working there.
-  "cryptography>=46,<49",
+  "cryptography>=50,<52",
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
   "mcp>=2.3,<3",

@@ -8,7 +8,11 @@ Use [the Git workflow](git-workflow.md) to open a PR into `dev`.
 ## Local validation
 
 Python 3.12 and [`uv`](https://docs.astral.sh/uv/) are required. A fresh clone
-does not need Meo credentials or PostgreSQL for the automated suite:
+does not need Meo credentials or PostgreSQL for the automated suite.
+
+`cryptography` ships no wheel for Intel macOS or 32-bit Windows, so `uv sync`
+builds it from source there. Install Rust, a C compiler, and OpenSSL first,
+following [its build instructions](https://cryptography.io/en/latest/installation/).
 
 ```bash
 uv sync --all-groups
