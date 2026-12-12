@@ -510,6 +510,57 @@ async def test_access_expiry_refresh_rotation_ceiling_and_replay_revocation(tmp_
 
 
 @pytest.mark.asyncio
+async def test_retired_scopes_are_dropped_when_a_legacy_grant_refreshes(tmp_path) -> None:
+    engine, sessions, settings = await oauth_store(tmp_path, "retired-refresh.db")
+    provider = DatabaseOAuthProvider(sessions, settings)
+    client_info = public_client()
+    await provider.register_client(client_info)
+    cases = {
+        "mixed": ["pets:read", "invitations:read", "invitations:write"],
+        "retired": ["invitations:read"],
+    }
+    async with sessions() as session:
+        for value, scopes in cases.items():
+            grant = Grant(
+                id=uuid4(),
+                client_id=client_info.client_id or "",
+                subject="42",
+                scopes=scopes,
+                delegated_token_ciphertext="unused",
+                expires_at=now() + timedelta(days=2),
+            )
+            session.add(grant)
+            await session.flush()
+            session.add(
+                RefreshTokenRecord(
+                    token_hash=digest(value),
+                    family_id=uuid4(),
+                    grant_id=grant.id,
+                    client_id=client_info.client_id or "",
+                    scopes=scopes,
+                    subject="42",
+                    expires_at=now() + timedelta(days=2),
+                )
+            )
+        await session.commit()
+
+    refresh = {"grant_type": "refresh_token", "client_id": client_info.client_id}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)),
+        base_url=str(settings.public_base_url),
+    ) as client:
+        mixed = await client.post("/token", data={**refresh, "refresh_token": "mixed"})
+        retired = await client.post("/token", data={**refresh, "refresh_token": "retired"})
+
+    assert mixed.status_code == 200, mixed.text
+    assert mixed.json()["scope"] == "pets:read"
+    loaded = await provider.load_refresh_token(client_info, mixed.json()["refresh_token"])
+    assert loaded is not None and loaded.scopes == ["pets:read"]
+    assert (retired.status_code, retired.json()["error"]) == (400, "invalid_grant")
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_revocation_is_local_even_when_upstream_revocation_fails(tmp_path) -> None:
     engine, sessions, settings = await oauth_store(tmp_path, "revoke.db")
     provider = DatabaseOAuthProvider(sessions, settings)

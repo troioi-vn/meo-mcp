@@ -3979,24 +3979,6 @@ class MeoApi:
             "pagination": self._simple_pagination(meta, default_per_page=25),
         }
 
-    async def get_account_invitation_summary(self) -> dict[str, Any]:
-        delegated = await self._delegated_token("invitations:read")
-        invitations, stats = await asyncio.gather(
-            self._get(delegated, "/api/invitations"),
-            self._get(delegated, "/api/invitations/stats"),
-        )
-        counts = self._object(stats)
-        for key in ("total", "pending", "accepted", "expired", "revoked"):
-            value = counts.get(key)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                self._error("upstream_malformed", "Meo returned malformed invitation totals.", True)
-        return {
-            "invitations": [self._account_invitation(item) for item in self._items(invitations)],
-            "counts": {
-                key: counts[key] for key in ("total", "pending", "accepted", "expired", "revoked")
-            },
-        }
-
     async def mark_notification_read(
         self, notification_id: int, idempotency_key: str
     ) -> dict[str, Any]:
@@ -4337,97 +4319,6 @@ class MeoApi:
         )
         await self._verify_absent(self.get_owner_weight, owner_weight_id)
         return {"weight_id": owner_weight_id, "deleted": True, "verified": True}
-
-    async def create_account_invitation(
-        self,
-        idempotency_key: str,
-        email: str | None = None,
-        expires_at: datetime | None = None,
-        allow_duplicate: bool = False,
-    ) -> dict[str, Any]:
-        email = self._optional_text(email, "email", 255)
-        if email is not None and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            self._error("validation_error", "email must be a valid email address.", False)
-        payload: dict[str, Any] = {"allow_duplicate": allow_duplicate}
-        if email is not None:
-            payload["email"] = email.casefold()
-        if expires_at is not None:
-            if expires_at.tzinfo is None or expires_at <= datetime.now(UTC):
-                self._error(
-                    "validation_error",
-                    "expires_at must be a future timestamp with timezone.",
-                    False,
-                )
-            payload["expires_at"] = expires_at.isoformat()
-        delegated = await self._delegated_token("invitations:read", "invitations:write")
-        created = await self._request(
-            delegated,
-            "POST",
-            "/api/invitations",
-            json_data=payload,
-            idempotency_key=self._idempotency_key(idempotency_key),
-            expected_statuses={200, 201},
-        )
-        invitation_id = self._response_id(created)
-        verified = await self._verify(self.get_account_invitation_summary)
-        invitation = next(
-            (
-                item
-                for item in verified["invitations"]
-                if item.get("invitation_id") == invitation_id
-            ),
-            None,
-        )
-        if invitation is None or invitation.get("status") != "pending":
-            self._verification_error("The account invitation could not be verified.")
-        return {"invitation": invitation, "counts": verified["counts"], "verified": True}
-
-    async def revoke_account_invitation(
-        self,
-        invitation_id: int,
-        expected_target_email: str | None,
-        base_version: str,
-        idempotency_key: str,
-    ) -> dict[str, Any]:
-        self._positive(invitation_id, "invitation_id")
-        expected_target_email = self._optional_text(
-            expected_target_email, "expected_target_email", 255
-        )
-        current = await self.get_account_invitation_summary()
-        target = next(
-            (item for item in current["invitations"] if item.get("invitation_id") == invitation_id),
-            None,
-        )
-        if (
-            target is None
-            or target.get("status") != "pending"
-            or target.get("target_email") != expected_target_email
-        ):
-            self._error("target_mismatch", "The pending account invitation does not match.", False)
-        self._require_version_available(target)
-        delegated = await self._delegated_token("invitations:read", "invitations:write")
-        await self._request(
-            delegated,
-            "DELETE",
-            f"/api/invitations/{invitation_id}",
-            json_data={
-                "expected_target_email": expected_target_email,
-                "base_version": self._version(base_version),
-            },
-            idempotency_key=self._idempotency_key(idempotency_key),
-        )
-        verified = await self._verify(self.get_account_invitation_summary)
-        after = next(
-            (
-                item
-                for item in verified["invitations"]
-                if item.get("invitation_id") == invitation_id
-            ),
-            None,
-        )
-        if after is None or after.get("status") != "revoked":
-            self._verification_error("The account invitation revocation could not be verified.")
-        return {"invitation": after, "counts": verified["counts"], "verified": True}
 
     async def create_placement_request(
         self,
@@ -6134,20 +6025,6 @@ class MeoApi:
                     409,
                     {"existing_owner_weight_ids": existing_owner_weight_ids},
                 )
-            existing_invitation_ids = (
-                data.get("existing_invitation_ids") if isinstance(data, dict) else None
-            )
-            if isinstance(existing_invitation_ids, list) and all(
-                isinstance(value, int) and not isinstance(value, bool) and value > 0
-                for value in existing_invitation_ids
-            ):
-                self._error(
-                    "duplicate_candidate",
-                    "A pending invitation already exists for this email.",
-                    False,
-                    409,
-                    {"existing_invitation_ids": existing_invitation_ids},
-                )
             if conflict_code == "active_placement_conflict":
                 self._error(
                     "active_placement_conflict",
@@ -7263,29 +7140,6 @@ class MeoApi:
             "record_date": record_date,
             "notes": item.get("notes"),
             "version": item.get("updated_at", item.get("version")),
-        }
-
-    @staticmethod
-    def _account_invitation(item: dict[str, Any]) -> dict[str, Any]:
-        recipient = item.get("recipient") if isinstance(item.get("recipient"), dict) else None
-        return {
-            "invitation_id": item.get("id", item.get("invitation_id")),
-            "code": item.get("code"),
-            "target_email": item.get("email"),
-            "status": item.get("status"),
-            "expires_at": item.get("expires_at"),
-            "created_at": item.get("created_at"),
-            "invitation_url": item.get("invitation_url"),
-            "version": item.get("updated_at", item.get("version")),
-            "recipient": (
-                {
-                    "user_id": recipient.get("id"),
-                    "user_name": recipient.get("name"),
-                    "email": recipient.get("email"),
-                }
-                if recipient is not None
-                else None
-            ),
         }
 
     @classmethod

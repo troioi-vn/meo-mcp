@@ -319,8 +319,8 @@ async def test_notification_and_profile_reads_drop_unsafe_or_internal_fields(tmp
 
 
 @pytest.mark.asyncio
-async def test_owner_weight_and_account_invitation_reads_are_bounded(tmp_path) -> None:
-    app, engine, settings = await _app_with_token(tmp_path, ["profile:read", "invitations:read"])
+async def test_owner_weight_reads_are_bounded(tmp_path) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["profile:read"])
     with respx.mock:
         respx.get("https://app.example.com/api/users/me/owner-weights").mock(
             return_value=httpx.Response(
@@ -346,41 +346,6 @@ async def test_owner_weight_and_account_invitation_reads_are_bounded(tmp_path) -
                 },
             )
         )
-        respx.get("https://app.example.com/api/invitations").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "data": [
-                        {
-                            "id": 9,
-                            "code": "BEARER",
-                            "status": "pending",
-                            "invitation_url": "https://app.example.test/invite/BEARER",
-                            "recipient": {
-                                "id": 5,
-                                "name": "B",
-                                "email": "b@example.test",
-                                "secret": "omit",
-                            },
-                        }
-                    ]
-                },
-            )
-        )
-        respx.get("https://app.example.com/api/invitations/stats").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "data": {
-                        "total": 1,
-                        "pending": 1,
-                        "accepted": 0,
-                        "expired": 0,
-                        "revoked": 0,
-                    }
-                },
-            )
-        )
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(
@@ -388,12 +353,9 @@ async def test_owner_weight_and_account_invitation_reads_are_bounded(tmp_path) -
             ) as client,
         ):
             weights = await _call(client, "list_owner_weights", {"page": 1})
-            invitations = await _call(client, "get_account_invitation_summary", {})
 
     assert weights["structuredContent"]["weights"][0]["version"] == "wv1"
     assert weights["structuredContent"]["pagination"]["total"] == 1
-    assert invitations["structuredContent"]["counts"]["pending"] == 1
-    assert "secret" not in str(invitations["structuredContent"])
     await engine.dispose()
 
 

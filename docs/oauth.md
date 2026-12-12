@@ -141,7 +141,10 @@ agent                          meo-mcp                        Meo
 1. Client authentication is `client_secret_basic` or `client_secret_post`,
    never both. `resource` must name this MCP endpoint, as for every grant.
 2. An omitted `scope` means every scope the agent client holds; a requested
-   scope outside that set is `invalid_scope`.
+   scope outside that set is `invalid_scope`. Retired scopes
+   (`RETIRED_SCOPES` in `oauth.py`) are left out of the grant. A client holding
+   only retired scopes gets `invalid_scope`; create a new agent client with a
+   supported scope.
 3. Meo mints a fresh Sanctum token that expires within an hour, and never
    after the agent client itself. The gateway stores it encrypted on a grant
    that expires with it and issues an access token that cannot outlive it.
@@ -211,6 +214,10 @@ and the grant itself are revoked locally before the gateway attempts upstream
 Sanctum revocation. Explicitly revoking either an access or refresh token also
 revokes the whole grant. Upstream revocation is best-effort; local revocation
 does not depend on Meo being reachable.
+
+Retired scopes are dropped whenever a code or refresh token is exchanged, so an
+older grant keeps its remaining scopes. If none remain, the exchange returns
+`invalid_grant` and the user must authorize again.
 
 ## Failure and reconnect behavior
 

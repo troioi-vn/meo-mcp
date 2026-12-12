@@ -108,6 +108,28 @@ async def test_basic_auth_and_scope_subset_are_forwarded(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_retired_scopes_are_dropped_from_the_grant(tmp_path) -> None:
+    engine, sessions, _, _, client = await gateway(tmp_path, "retired.db")
+    with respx.mock:
+        route = respx.post(AGENT_TOKEN_URL)
+        async with client:
+            route.mock(return_value=issued(("pets:read", "invitations:read", "invitations:write")))
+            mixed = await client.post("/token", data=form(client_id="a", client_secret="b"))
+            route.mock(return_value=issued(("invitations:read",)))
+            retired_only = await client.post("/token", data=form(client_id="a", client_secret="b"))
+            route.mock(return_value=issued(("pets:read", "admin:all")))
+            unknown = await client.post("/token", data=form(client_id="a", client_secret="b"))
+
+    assert mixed.status_code == 200, mixed.text
+    assert mixed.json()["scope"] == "pets:read"
+    assert (retired_only.status_code, retired_only.json()["error"]) == (400, "invalid_scope")
+    assert unknown.status_code == 503
+    async with sessions() as session:
+        assert (await session.scalars(select(Grant))).one().scopes == ["pets:read"]
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_access_token_never_outlives_the_upstream_token(tmp_path) -> None:
     engine, _, _, _, client = await gateway(tmp_path, "short.db")
     with respx.mock:
