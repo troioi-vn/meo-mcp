@@ -29,13 +29,13 @@ For exact client setup, see [Connect a client](docs/clients.md).
 
 ## What agents can do
 
-The gateway currently exposes 191 semantic tools for:
+The gateway currently exposes 188 semantic tools for:
 
 - pet profiles, photos, breeds/categories, lifecycle, and microchips
 - weights, vaccinations, medical records, and care habits
 - pet sharing, rehoming/placement, helper profiles, and locations
 - messages, groups, ledgers, expenses, receipts, and invitations
-- notifications, self profile, locale, and account invitations
+- notifications, self profile, and locale
 
 The canonical [tool catalog](docs/tools.md) maps every tool to its OAuth scope,
 Meo ability, upstream endpoint, schema, annotations, errors, and risk level.

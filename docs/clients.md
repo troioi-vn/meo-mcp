@@ -62,8 +62,8 @@ intended work:
   `pets:read pets:write health:read health:write habits:read habits:write microchips:read microchips:write`.
 - **Full management**: all currently advertised scopes. Use only after an
   explicit user choice, and warn first that it permits sensitive reads and
-  writes across finances, messages, sharing, placement, groups, profile, and
-  invitations. Never select it by inference.
+  writes across finances, messages, sharing, placement, groups, and
+  profile. Never select it by inference.
 
 Scope upgrades remain additive by missing domain unless the user changes
 preset. The public [Meo Mai Moi MCP skill](https://github.com/troioi-vn/meo-mcp-skill)
@@ -273,6 +273,9 @@ refresh token. Send `Authorization: Bearer <access_token>` on MCP requests and
 repeat the exchange when it expires or a call returns `401`. SDK clients can
 use the Python SDK's `ClientCredentialsOAuthProvider` or the TypeScript SDK's
 `ClientCredentialsProvider`.
+
+If the exchange returns `invalid_scope` without a requested `scope`, the agent
+client holds only retired scopes. Create a new one with a supported scope.
 
 Claude Code has no native client-credentials support, but a `headersHelper`
 script can do the exchange and print `{"Authorization": "Bearer ..."}`. Keep it

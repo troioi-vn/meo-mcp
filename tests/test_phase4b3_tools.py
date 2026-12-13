@@ -114,18 +114,6 @@ def _preferences(*, email=True, in_app=True, telegram=False):
     }
 
 
-def _invitation(*, invitation_id=31, status="pending", email=None, version="i1"):
-    return {
-        "id": invitation_id,
-        "code": "BEARER-CODE",
-        "email": email,
-        "status": status,
-        "invitation_url": "https://app.example.com/register?invitation_code=BEARER-CODE",
-        "updated_at": version,
-        "recipient": None,
-    }
-
-
 @pytest.mark.asyncio
 async def test_notification_receipts_and_preferences_enforce_expected_state(tmp_path) -> None:
     app, engine, settings = await _app_with_token(
@@ -401,95 +389,8 @@ async def test_owner_weight_crud_uses_detail_versions_and_absence_verification(t
 
 
 @pytest.mark.asyncio
-async def test_account_invitation_create_revoke_and_duplicate_translation(tmp_path) -> None:
-    app, engine, settings = await _app_with_token(
-        tmp_path, ["invitations:read", "invitations:write"]
-    )
-    pending, revoked = (
-        _invitation(email="invitee@example.test"),
-        _invitation(email="invitee@example.test", status="revoked", version="i2"),
-    )
-    stats_pending = {"data": {"total": 1, "pending": 1, "accepted": 0, "expired": 0, "revoked": 0}}
-    stats_revoked = {"data": {"total": 1, "pending": 0, "accepted": 0, "expired": 0, "revoked": 1}}
-    with respx.mock:
-        create = respx.post("https://app.example.com/api/invitations").mock(
-            side_effect=[
-                httpx.Response(201, json={"data": pending}),
-                httpx.Response(
-                    409,
-                    json={
-                        "data": {
-                            "code": "duplicate_candidate",
-                            "existing_invitation_ids": [31],
-                        }
-                    },
-                ),
-            ]
-        )
-        invitations = respx.get("https://app.example.com/api/invitations").mock(
-            side_effect=[
-                httpx.Response(200, json={"data": [pending]}),
-                httpx.Response(200, json={"data": [pending]}),
-                httpx.Response(200, json={"data": [revoked]}),
-            ]
-        )
-        stats = respx.get("https://app.example.com/api/invitations/stats").mock(
-            side_effect=[
-                httpx.Response(200, json=stats_pending),
-                httpx.Response(200, json=stats_pending),
-                httpx.Response(200, json=stats_revoked),
-            ]
-        )
-        revoke = respx.delete("https://app.example.com/api/invitations/31").mock(
-            return_value=httpx.Response(200, json={"data": []})
-        )
-        async with (
-            app.router.lifespan_context(app),
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
-            ) as client,
-        ):
-            created = await _call(
-                client,
-                "create_account_invitation",
-                {"email": "Invitee@Example.Test", "idempotency_key": "account-invite"},
-            )
-            duplicate = await _call(
-                client,
-                "create_account_invitation",
-                {
-                    "email": "invitee@example.test",
-                    "idempotency_key": "account-invite-distinct-key",
-                },
-            )
-            removed = await _call(
-                client,
-                "revoke_account_invitation",
-                {
-                    "invitation_id": 31,
-                    "expected_target_email": "invitee@example.test",
-                    "base_version": "i1",
-                    "idempotency_key": "account-invite-revoke",
-                },
-            )
-
-    assert created["structuredContent"]["invitation"]["target_email"] == "invitee@example.test"
-    assert duplicate["structuredContent"]["error"]["code"] == "duplicate_candidate"
-    assert duplicate["structuredContent"]["error"]["existing_invitation_ids"] == [31]
-    assert removed["structuredContent"]["invitation"]["status"] == "revoked"
-    assert b'"email":"invitee@example.test"' in create.calls[0].request.content
-    assert revoke.calls[0].request.headers["Idempotency-Key"] == "account-invite-revoke"
-    assert b'"expected_target_email":"invitee@example.test"' in revoke.calls[0].request.content
-    assert len(invitations.calls) == 3
-    assert len(stats.calls) == 3
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_phase4b3_write_scopes_are_required(tmp_path) -> None:
-    app, engine, settings = await _app_with_token(
-        tmp_path, ["notifications:read", "profile:read", "invitations:read"]
-    )
+    app, engine, settings = await _app_with_token(tmp_path, ["notifications:read", "profile:read"])
     with respx.mock:
         async with (
             app.router.lifespan_context(app),
@@ -513,13 +414,11 @@ async def test_phase4b3_write_scopes_are_required(tmp_path) -> None:
 
 
 def test_phase4b3_scopes_are_advertised() -> None:
-    assert ALLOWED_SCOPES[-6:] == [
+    assert ALLOWED_SCOPES[-4:] == [
         "notifications:read",
         "notifications:write",
         "profile:read",
         "profile:write",
-        "invitations:read",
-        "invitations:write",
     ]
 
 
@@ -540,7 +439,7 @@ async def test_phase4b3_tools_are_discoverable_without_notification_actions(tmp_
 
     assert response.status_code == 200
     names = {tool["name"] for tool in response.json()["result"]["tools"]}
-    assert len(names) == 191
+    assert len(names) == 188
     assert {
         "mark_notification_read",
         "mark_all_notifications_read",
@@ -552,8 +451,6 @@ async def test_phase4b3_tools_are_discoverable_without_notification_actions(tmp_
         "create_owner_weight",
         "update_owner_weight",
         "delete_owner_weight",
-        "create_account_invitation",
-        "revoke_account_invitation",
     } <= names
     assert {
         "delete_weight",

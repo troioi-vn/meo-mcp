@@ -167,7 +167,6 @@ part of the end-user tool surface.
 | `get_my_profile` | Live | Read a narrowed self profile, locale, avatar, storage, and account state | `profile:read` | `profile:read` (legacy PAT: `read`) | `GET /api/users/me` | Read | Critical; personal identity and account metadata |
 | `list_owner_weights` | Live | Page the caller's own body-weight history | `profile:read` | `profile:read` (legacy PAT: `read`) | `GET /api/users/me/owner-weights` | Read | Critical; personal health data |
 | `get_owner_weight` | Live | Read one exact owner-weight record and its editable version | `profile:read` | `profile:read` (legacy PAT: `read`) | `GET /api/users/me/owner-weights/{owner_weight_id}` | Read | Critical; personal health data |
-| `get_account_invitation_summary` | Live | Read sent onboarding invitations and lifecycle totals | `invitations:read` | `invitations:read` (legacy PAT: `read`) | `GET /api/invitations`; `GET /api/invitations/stats` | Read/aggregate | High; bearer codes and recipient identity |
 | `mark_notification_read` | Live | Mark one exact notification read without executing its actions | `notifications:read` + `notifications:write` | `notifications:read` + `notifications:write` (legacy PAT: `read` + `update`) | inbox preview; `PATCH /api/notifications/{notification_id}/read`; inbox verification | Update | Moderate; changes private activity state |
 | `mark_all_notifications_read` | Live | Mark the previewed unread set read only if its count is still current | `notifications:read` + `notifications:write` | `notifications:read` + `notifications:write` (legacy PAT: `read` + `update`) | inbox preview; `POST /api/notifications/mark-all-read`; count verification | Update | High; bulk activity-state change |
 | `update_notification_preference` | Live | Change one exact event type's delivery channels from an expected current state | `notifications:read` + `notifications:write` | `notifications:read` + `notifications:write` (legacy PAT: `read` + `update`) | preference preview; `PUT /api/notification-preferences`; preference verification | Update | High; changes whether communications are delivered |
@@ -177,8 +176,6 @@ part of the end-user tool surface.
 | `create_owner_weight` | Live | Record one dated body-weight measurement for the caller | `profile:read` + `profile:write` | `profile:read` + `profile:write` (legacy PAT: `read` + `create`) | duplicate-date guard; `POST /api/users/me/owner-weights`; detail verification | Create | Critical; creates personal health data |
 | `update_owner_weight` | Live | Correct one exact owner-weight record at a known version | `profile:read` + `profile:write` | `profile:read` + `profile:write` (legacy PAT: `read` + `update`) | detail preview; `PUT /api/users/me/owner-weights/{owner_weight_id}`; detail verification | Update | Critical; overwrites personal health data |
 | `delete_owner_weight` | Live | Delete one exact owner-weight record after date/value preview | `profile:read` + `profile:write` | `profile:read` + `profile:write` (legacy PAT: `read` + `delete`) | detail preview; `DELETE /api/users/me/owner-weights/{owner_weight_id}`; absence verification | Delete | Critical; permanently removes personal health data |
-| `create_account_invitation` | Live | Create a generic or email-targeted onboarding invitation with explicit expiry | `invitations:read` + `invitations:write` | `invitations:read` + `invitations:write` (legacy PAT: `read` + `create`) | invitation preview; `POST /api/invitations`; summary verification | Create | Critical; emits bearer account-registration material and may send email |
-| `revoke_account_invitation` | Live | Revoke one exact pending onboarding invitation at a known version | `invitations:read` + `invitations:write` | `invitations:read` + `invitations:write` (legacy PAT: `read` + `delete`) | summary preview; `DELETE /api/invitations/{invitation_id}`; summary verification | Delete | Critical; invalidates distributed bearer material |
 | `list_pet_categories` | Live | Resolve visible breed/category options for one exact species | `pets:read` | `pets:read` (legacy PAT: `read`) | pet-type lookup; `GET /api/categories` | Read | Low; reference data plus caller-created pending options |
 | `create_pet_category` | Live | Create one caller-visible category option for an exact species after duplicate preview | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `create`) | category preview; `POST /api/categories`; category verification | Create | Moderate; creates moderated shared reference data |
 | `update_pet_status` | Live | Change one exact pet between active, lost, and deceased states from a versioned preview | `pets:read` + `pets:write` | `pets:read` + `pet:write` (legacy PAT: `read` + `update`) | pet preview; `PUT /api/pets/{pet_id}/status`; pet verification | Update | High; changes visibility and lifecycle presentation |
@@ -238,8 +235,6 @@ part of the end-user tool surface.
 | `notifications:write` | Mark notifications read and change the caller's delivery preferences | `notifications:write` | Notification mutations only; tools pair it with `notifications:read` |
 | `profile:read` | View a narrowed self profile and the caller's own weight history | `profile:read` | Self-profile reads only |
 | `profile:write` | Change the caller's display name/avatar and manage their own weight history | `profile:write` | Safe self-profile mutations only; tools pair it with `profile:read` |
-| `invitations:read` | View onboarding invitations sent by the caller and their lifecycle totals | `invitations:read` | Account-invitation reads only |
-| `invitations:write` | Create and revoke onboarding invitations sent by the caller | `invitations:write` | Account-invitation mutations only; tools pair it with `invitations:read` |
 
 Scopes are independently requestable non-empty subsets. Dynamic registration
 defaults to the full advertised set, while authorization can request a narrow
@@ -733,11 +728,11 @@ all lifecycle/delete tools are additionally destructive.
   post-write verification follow at most ten 100-message pages; older targets
   fail with `target_not_in_bounded_history` instead of mutating blindly.
 
-## Phase 4A groups, finance, notifications, profile, and invitation reads
+## Phase 4A groups, finance, notifications, and profile reads
 
-Phase 4A is a read-only deployment checkpoint. Its five scopes are independent:
-financial access does not grant group membership, notification, self-profile,
-or onboarding-invitation access. Every tool uses the shared read annotations.
+Phase 4A is a read-only deployment checkpoint. Its four scopes are independent:
+financial access does not grant group membership, notification, or self-profile
+access. Every tool uses the shared read annotations.
 
 - Group summaries expose stable group ID/name, the caller's role, and member/pet
   counts. `get_group_overview` requires a positive group ID and narrows members
@@ -771,11 +766,6 @@ or onboarding-invitation access. Every tool uses the shared read annotations.
   authentication provider internals, and hidden model attributes.
   `list_owner_weights` accepts a positive page and returns record ID, weight in
   kilograms, date, notes if present, version, and bounded pagination metadata.
-- `get_account_invitation_summary` combines the caller's sent onboarding
-  invitations with total/pending/accepted/expired/revoked counts. It narrows a
-  recipient to stable ID, display name, and email. Invitation codes and URLs are
-  bearer material: they are returned only to the authorized caller and must
-  never appear in gateway logs or structured errors.
 
 Phase 4A transaction reads expose only the authoritative `has_receipt` flag.
 The separately reviewed Phase 5C tools below own receipt content and mutation.
@@ -865,9 +855,9 @@ Stable errors include the shared validation, idempotency, concurrency,
 authorization, inactive-invitation, and post-write-verification codes. Deletion
 and access changes use destructive annotations; create operations do not.
 
-## Phase 4B3 notification, profile, owner-weight, and account-invitation contract
+## Phase 4B3 notification, profile, and owner-weight contract
 
-Phase 4B3 adds three independent write scopes. Mutation tools pair each write
+Phase 4B3 adds two independent write scopes. Mutation tools pair each write
 scope with its matching read scope so they can enforce a fresh preview and a
 post-write read. Every mutation requires an idempotency key; existing records
 also require exact expected state or the authority's current `updated_at`
@@ -895,18 +885,11 @@ version.
   idempotency-key replay returns the original record, while a distinct key for
   the same date returns `duplicate_candidate`. Update/delete compare the exact
   record version, and delete additionally compares its date and weight.
-- Account-invitation creation may be generic or target one normalized email and
-  may set a future expiry. Email-targeted creates detect an existing pending
-  target unless `allow_duplicate` explicitly records distinct intent. Generic
-  invitations have no recipient identity and therefore rely on idempotency
-  rather than a guessed duplicate match. Revocation requires a pending stable
-  invitation ID/version. Codes and invitation URLs may appear only in
-  successful authorized tool content, never logs or structured errors.
 
 Successful mutations verify the exact field/state change, stable returned ID,
-or target absence/revocation through the corresponding read scope. The three
-write scopes never authorize password changes, account deletion, notification
-actions, or another user's profile/weight/invitation data.
+or target absence through the corresponding read scope. The two write scopes
+never authorize password changes, account deletion, notification actions, or
+another user's profile/weight data.
 
 ## Phase 5A pet, reference-data, and locale closeout contract
 
@@ -1004,7 +987,7 @@ digests never enter logs or structured errors.
 
 The final audit compares the authority's registered API routes, generated
 OpenAPI paths, React user journeys, and legacy connector shapes against this
-catalog. The 191 live tools cover every agent-useful normal-user domain listed
+catalog. The 188 live tools cover every agent-useful normal-user domain listed
 in the roadmap. Routes are not duplicated merely because the SPA has a separate
 projection, compatibility alias, or telemetry call.
 
@@ -1026,12 +1009,12 @@ The remaining exclusions are durable product/security decisions:
 | Surface | Representative authority routes | Why it is not an MCP tool |
 |---------|---------------------------------|---------------------------|
 | Authentication, verification, recovery, and account destruction | login/logout/registration; email verification and password reset/change; email identity change; `DELETE /api/users/me` | These consume or replace human credentials, prove mailbox/browser control, invalidate sessions, or destroy the account. The user completes them in the first-party browser. |
-| Credential and consent plumbing | `/api/user/api-tokens*`; `/api/gpt-auth/*`; `/api/mcp-auth/*`; invitation-code validation | These mint/revoke credentials or implement connector OAuth itself. Exposing them as tools would let one credential create or approve another. Authenticated browser consent routes reject PATs. |
+| Credential and consent plumbing | `/api/user/api-tokens*`; `/api/gpt-auth/*`; `/api/mcp-auth/*` | These mint/revoke credentials or implement connector OAuth itself. Exposing them as tools would let one credential create or approve another. Authenticated browser consent routes reject PATs. |
 | Browser/device delivery state | `/api/push-subscriptions*`; `/api/unsubscribe`; generic notification-action handlers | Push subscriptions contain browser-device keys, unsubscribe uses signed bearer material, and generic actions dispatch heterogeneous handlers. Authenticated browser/device routes reject PATs; reviewed mark-read and preference tools remain live. |
 | Telegram identity binding | `/api/telegram/status`, link, disconnect, and test routes; Telegram login routes | This is a device-mediated external login/delivery identity lifecycle, not notification content. Authenticated account-link routes reject PATs and no Telegram scope is advertised. |
 | Browser session and administration | legacy `/api/user`; impersonation; admin/Filament; webhooks | These expose session state, administrative authority, or server-to-server ingress. Session-only routes reject PATs; admin and webhook surfaces remain outside the end-user gateway. |
 | Presentation, compatibility, and telemetry | pet section/featured/view projections; legacy message and invitation URL routes; public settings and version | Canonical semantic tools already cover the underlying pet, messaging, invitation, and profile state. Layout projections, compatibility aliases, view counters, and client bootstrap metadata are not separate user intent. |
-| Pre-account and legal browser journeys | waitlist, demo login, registration invitation checks, and placement-terms document | These occur before authenticated MCP authorization or require direct human review. An agent must not manufacture registration state or stand in for legal acknowledgement. |
+| Pre-account and legal browser journeys | demo login and placement-terms document | These occur before authenticated MCP authorization or require direct human review. An agent must not manufacture registration state or stand in for legal acknowledgement. |
 
 Commented-out or removed routes are not product capabilities and stay
 unexplained only until the authority implements a real normal-user workflow.
@@ -1097,7 +1080,7 @@ Every tool can return `scope_required`, `authorization_inactive`, or the common
 |------|-----------|---------|
 | `validation_error` | no | Locally validated input is missing, blank, out of range, or inconsistent |
 | `upstream_validation_failed` | no | Meo rejected the normalized request with `422`; upstream field text is not forwarded |
-| `duplicate_candidate` | no | A create matched an existing pet, pet category, helper city, group, ledger, owner-weight date, or pending invitation target; inspect stable IDs before deciding whether this is distinct intent |
+| `duplicate_candidate` | no | A create matched an existing pet, pet category, helper city, group, ledger, or owner-weight date; inspect stable IDs before deciding whether this is distinct intent |
 | `idempotency_conflict` | no | The idempotency key was reused for a different normalized write |
 | `active_placement_conflict` | no | The pet already has an active placement request of the requested type |
 | `upstream_conflict` | no | Meo rejected the write because the target's current domain state conflicts |

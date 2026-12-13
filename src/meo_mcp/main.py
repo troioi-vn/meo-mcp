@@ -7,7 +7,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import date
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from typing import Annotated, Literal
@@ -2357,11 +2357,6 @@ def create_app(settings: Settings | None = None) -> Starlette:
         """Page the caller's own body-weight history."""
         return await call(api.list_owner_weights, page)
 
-    @server.tool(annotations=read_annotations)
-    async def get_account_invitation_summary() -> CallToolResult:
-        """Read sent onboarding invitations and their lifecycle totals."""
-        return await call(api.get_account_invitation_summary)
-
     @server.tool(annotations=update_annotations)
     async def mark_notification_read(notification_id: int, idempotency_key: str) -> CallToolResult:
         """Mark one exact notification read without executing any action."""
@@ -2470,38 +2465,6 @@ def create_app(settings: Settings | None = None) -> Starlette:
             owner_weight_id,
             expected_weight_kg,
             expected_record_date,
-            base_version,
-            idempotency_key,
-        )
-
-    @server.tool(annotations=create_annotations)
-    async def create_account_invitation(
-        idempotency_key: str,
-        email: str | None = None,
-        expires_at: datetime | None = None,
-        allow_duplicate: bool = False,
-    ) -> CallToolResult:
-        """Create and verify one generic or email-targeted onboarding invitation."""
-        return await call(
-            api.create_account_invitation,
-            idempotency_key,
-            email,
-            expires_at,
-            allow_duplicate,
-        )
-
-    @server.tool(annotations=update_annotations)
-    async def revoke_account_invitation(
-        invitation_id: int,
-        expected_target_email: str | None,
-        base_version: str,
-        idempotency_key: str,
-    ) -> CallToolResult:
-        """Revoke one exact pending onboarding invitation at a known version."""
-        return await call(
-            api.revoke_account_invitation,
-            invitation_id,
-            expected_target_email,
             base_version,
             idempotency_key,
         )

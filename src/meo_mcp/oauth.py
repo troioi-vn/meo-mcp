@@ -69,9 +69,10 @@ ALLOWED_SCOPES = [
     "notifications:write",
     "profile:read",
     "profile:write",
-    "invitations:read",
-    "invitations:write",
 ]
+# Scopes Meo no longer has. Browser grants made before the removal can carry them
+# for up to REFRESH_TOKEN_TTL, agent clients until Meo's migration strips them.
+RETIRED_SCOPES = {"invitations:read", "invitations:write"}
 # DCR clients that omit `scope` receive the full catalog. Cursor registers that
 # way, then mirrors the WWW-Authenticate challenge into /authorize; a pets:read
 # registration locked those clients to an invalid_scope error redirect.
@@ -423,6 +424,9 @@ class DatabaseOAuthProvider(
     async def _issue_tokens(
         self, session: AsyncSession, grant: Grant, client_id: str, scopes: list[str], family_id=None
     ) -> OAuthToken:
+        scopes = [scope for scope in scopes if scope not in RETIRED_SCOPES]
+        if not scopes:
+            raise TokenError("invalid_grant", "Granted scopes were retired. Authorize again.")
         access_value, refresh_value = token(), token()
         expiry = now() + ACCESS_TOKEN_TTL
         refresh_expiry = min(now() + REFRESH_TOKEN_TTL, as_utc(grant.expires_at))
@@ -577,13 +581,16 @@ async def exchange_client_credentials(
     try:
         payload = response.json()["data"]
         user_id = int(payload["user_id"])
-        granted = [str(scope) for scope in payload["scopes"]]
+        issued = [str(scope) for scope in payload["scopes"]]
         sanctum_token = str(payload["sanctum_token"])
         upstream_expiry = as_utc(datetime.fromisoformat(str(payload["expires_at"])))
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         # Covers a non-JSON body (JSONDecodeError is a ValueError) and a
         # body that is not an object.
         raise ClientCredentialsError("server_error", "Meo returned an invalid token.", 503) from exc
+    granted = [scope for scope in issued if scope not in RETIRED_SCOPES]
+    if issued and not granted:
+        raise ClientCredentialsError("invalid_scope", "The client holds only retired scopes.")
     if not granted or any(scope not in ALLOWED_SCOPES for scope in granted):
         raise ClientCredentialsError("server_error", "Meo returned unsupported scopes.", 503)
 
