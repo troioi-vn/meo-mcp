@@ -734,7 +734,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         due_at: date | None = None,
         notes: str | None = None,
     ) -> CallToolResult:
-        """Add one vaccination to an explicit pet and verify the created record."""
+        """Record a vaccination. Only set due_at from the person or their record. Never infer it."""
         return await call(
             api.add_vaccination,
             pet_id,
@@ -755,8 +755,13 @@ def create_app(settings: Settings | None = None) -> Starlette:
         administered_at: date | None = None,
         due_at: date | None = None,
         notes: str | None = None,
+        clear_due_at: bool = False,
     ) -> CallToolResult:
-        """Update an explicit vaccination using the version returned by get_vaccination."""
+        """Update a vaccination using the version from get_vaccination.
+
+        Take due_at only from the person or their record. Omit it to keep the saved date.
+        To remove the date, pass clear_due_at=true without a new date.
+        """
         return await call(
             api.update_vaccination,
             pet_id,
@@ -767,6 +772,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
             administered_at,
             due_at,
             notes,
+            clear_due_at,
         )
 
     @server.tool(annotations=update_annotations)
@@ -802,7 +808,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
         due_at: date | None = None,
         notes: str | None = None,
     ) -> CallToolResult:
-        """Complete one exact active vaccination and create its dated successor atomically."""
+        """Complete one exact active vaccination and add the new dose atomically.
+
+        Set due_at only from the person or their record. Never infer it from the last dose.
+        """
         return await call(
             api.renew_vaccination,
             pet_id,

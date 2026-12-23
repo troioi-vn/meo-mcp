@@ -455,9 +455,12 @@ the stable ID returned from Meo.
   `idempotency_key`, and at least one of `weight_kg` or `record_date`.
 - `add_vaccination`: positive `pet_id`, non-blank `vaccine_name`, ISO
   `administered_at`, optional ISO `due_at` and `notes`, plus `idempotency_key`.
+  Use a next date only when supplied by the person or their record.
   Meo rejects the same vaccine name/date for a pet.
 - `update_vaccination`: positive `pet_id` and `vaccination_id`, `base_version`,
-  `idempotency_key`, and at least one mutable vaccination field.
+  `idempotency_key`, and at least one change. Omit `due_at` to keep the saved
+  date. Supply a date from the person or their record to replace it, or pass
+  `clear_due_at: true` alone to remove it. A date and a clear request conflict.
 - `add_medical_record`: positive `pet_id`, free-text `record_type` (trimmed,
   1-100 characters, as in Meo; the app's own types such as `Deworming`,
   `Checkup`, `Test Result`, `X-Ray` are suggested, not enforced), explicit ISO
