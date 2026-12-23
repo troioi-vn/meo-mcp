@@ -304,6 +304,7 @@ async def test_phase1b_writes_cross_asgi_boundary_with_readback(tmp_path) -> Non
     }
     assert json.loads(weight_put.calls[0].request.content)["base_version"] == v1
     assert json.loads(vaccination_put.calls[0].request.content)["base_version"] == v1
+    assert "due_at" not in json.loads(vaccination_put.calls[0].request.content)
     assert json.loads(medical_put.calls[0].request.content)["base_version"] == v1
     await engine.dispose()
 
@@ -527,3 +528,54 @@ async def test_successful_write_with_failed_readback_has_uncertain_outcome(tmp_p
     assert error["retryable"] is True
     assert "private outage" not in str(result)
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("readback", "verified"),
+    [({"due_at": None}, True), ({"due_at": "2027-07-20"}, False), ({}, False)],
+    ids=["cleared", "retained", "omitted"],
+)
+async def test_clear_vaccination_date_is_explicit_and_verified(
+    tmp_path, readback, verified
+) -> None:
+    app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
+    version = "2026-07-20T00:00:00.000000Z"
+    args = {
+        "pet_id": 9,
+        "vaccination_id": 31,
+        "base_version": version,
+        "idempotency_key": "vaccination-clear-1",
+        "clear_due_at": True,
+    }
+    url = "https://app.example.com/api/pets/9/vaccinations/31"
+    after = _vaccination("2026-07-20T00:00:01.000000Z")
+    del after["data"]["due_at"]
+    after["data"].update(readback)
+    with respx.mock:
+        read = respx.get(url).mock(
+            side_effect=[
+                httpx.Response(200, json=_vaccination(version)),
+                httpx.Response(200, json=after),
+            ]
+        )
+        write = respx.put(url).mock(return_value=httpx.Response(200, json=after))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=str(settings.public_base_url)
+            ) as client,
+        ):
+            conflict = await _call(client, "update_vaccination", {**args, "due_at": "2027-07-20"})
+            assert conflict["structuredContent"]["error"]["code"] == "validation_error"
+            assert not read.called and not write.called
+            result = await _call(client, "update_vaccination", args)
+    await engine.dispose()
+    assert json.loads(write.calls[0].request.content) == {"base_version": version, "due_at": None}
+    assert read.call_count == 2
+    content = result["structuredContent"]
+    if verified:
+        assert content["verified"] is True
+        assert content["vaccination"]["due_at"] is None
+    else:
+        assert content["error"]["code"] == "post_write_verification_failed"
