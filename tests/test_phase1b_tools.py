@@ -531,8 +531,14 @@ async def test_successful_write_with_failed_readback_has_uncertain_outcome(tmp_p
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("saved_date", [None, "2027-07-20"])
-async def test_clear_vaccination_date_is_explicit_and_verified(tmp_path, saved_date) -> None:
+@pytest.mark.parametrize(
+    ("readback", "verified"),
+    [({"due_at": None}, True), ({"due_at": "2027-07-20"}, False), ({}, False)],
+    ids=["cleared", "retained", "omitted"],
+)
+async def test_clear_vaccination_date_is_explicit_and_verified(
+    tmp_path, readback, verified
+) -> None:
     app, engine, settings = await _app_with_token(tmp_path, ["health:read", "health:write"])
     version = "2026-07-20T00:00:00.000000Z"
     args = {
@@ -544,7 +550,8 @@ async def test_clear_vaccination_date_is_explicit_and_verified(tmp_path, saved_d
     }
     url = "https://app.example.com/api/pets/9/vaccinations/31"
     after = _vaccination("2026-07-20T00:00:01.000000Z")
-    after["data"]["due_at"] = saved_date
+    del after["data"]["due_at"]
+    after["data"].update(readback)
     with respx.mock:
         read = respx.get(url).mock(
             side_effect=[
@@ -567,7 +574,7 @@ async def test_clear_vaccination_date_is_explicit_and_verified(tmp_path, saved_d
     assert json.loads(write.calls[0].request.content) == {"base_version": version, "due_at": None}
     assert read.call_count == 2
     content = result["structuredContent"]
-    if saved_date is None:
+    if verified:
         assert content["verified"] is True
         assert content["vaccination"]["due_at"] is None
     else:
