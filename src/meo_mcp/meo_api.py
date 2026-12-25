@@ -227,10 +227,13 @@ class MeoApi:
         )
 
     async def get_vaccination(self, pet_id: int, vaccination_id: int) -> dict[str, Any]:
-        item = await self._health_detail(
-            pet_id, vaccination_id, "vaccination_id", "vaccinations", self._vaccination
+        item = await self._vaccination_detail(pet_id, vaccination_id)
+        return {"vaccination": self._vaccination(item)}
+
+    async def _vaccination_detail(self, pet_id: int, vaccination_id: int) -> dict[str, Any]:
+        return await self._health_detail(
+            pet_id, vaccination_id, "vaccination_id", "vaccinations", lambda item: item
         )
-        return {"vaccination": item}
 
     async def list_medical_records(
         self, pet_id: int, page: int = 1, record_type: str | None = None
@@ -657,9 +660,12 @@ class MeoApi:
         administered_at: date | None = None,
         due_at: date | None = None,
         notes: str | None = None,
+        clear_due_at: bool = False,
     ) -> dict[str, Any]:
         self._positive(pet_id, "pet_id")
         self._positive(vaccination_id, "vaccination_id")
+        if clear_due_at and due_at is not None:
+            self._error("validation_error", "Choose either due_at or clear_due_at.", False)
         key = self._idempotency_key(idempotency_key)
         base_version = self._version(base_version)
         current = (await self.get_vaccination(pet_id, vaccination_id))["vaccination"]
@@ -669,7 +675,9 @@ class MeoApi:
             upstream["vaccine_name"] = self._required_text(vaccine_name, "vaccine_name", 255)
         if administered_at is not None:
             upstream["administered_at"] = administered_at.isoformat()
-        if due_at is not None:
+        if clear_due_at:
+            upstream["due_at"] = None
+        elif due_at is not None:
             upstream["due_at"] = due_at.isoformat()
         if notes is not None:
             upstream["notes"] = self._required_text(notes, "notes", 1000)
@@ -683,8 +691,10 @@ class MeoApi:
             json_data=upstream,
             idempotency_key=key,
         )
-        verified = await self._verify(self.get_vaccination, pet_id, vaccination_id)
-        return {"vaccination": verified["vaccination"], "verified": True}
+        item = await self._verify(self._vaccination_detail, pet_id, vaccination_id)
+        if clear_due_at and ("due_at" not in item or item["due_at"] is not None):
+            self._verification_error("Meo did not confirm removal of the next vaccination date.")
+        return {"vaccination": self._vaccination(item), "verified": True}
 
     async def delete_vaccination(
         self,
